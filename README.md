@@ -73,9 +73,9 @@ Everything is Rust: one binary per job, egui for GUIs, no Python/Node runtimes i
 | [artbridge-rs](https://github.com/Hermes-cli-rs/artbridge-rs) | bridge and control client for 19 installed design apps |
 | [token-spend-rs](https://github.com/Hermes-cli-rs/token-spend-rs) | token cost and spend analysis |
 
-- **How it works together:** [HOW-IT-WORKS.md](https://github.com/Hermes-cli-rs/hermes-stack/blob/main/HOW-IT-WORKS.md)
-- **Stack manifest:** [stack.json](https://github.com/Hermes-cli-rs/hermes-stack/blob/main/stack.json) · stack version `0.1.0` · this part `platform-dev-rs` synced from commit `d809f0f`
-- **Self-description:** `stack-part.json` · **Canonical excerpt:** [POSITIONING.md](https://github.com/Hermes-cli-rs/hermes-stack/blob/main/POSITIONING.md)
+- **How it works together:** [HOW-IT-WORKS.md](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/HOW-IT-WORKS.md)
+- **Stack manifest:** [stack.json](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/stack.json) · stack version `0.1.0` · this part `platform-dev-rs` synced from commit `601db48`
+- **Self-description:** `stack-part.json` · **Canonical excerpt:** [POSITIONING.md](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/POSITIONING.md)
 <!-- STACK:AUTO:END stack -->
 
 ## About
