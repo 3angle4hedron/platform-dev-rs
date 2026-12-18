@@ -70,9 +70,10 @@ Everything is Rust: one binary per job, egui for GUIs, no Python/Node runtimes i
 | [announce-rs](https://github.com/hunterlaidlawwork/announce-rs) | release announcer for X and LinkedIn |
 | [oldpy-rs](https://github.com/hunterlaidlawwork/oldpy-rs) | parity smoke test |
 | [hermes-port-rs](https://github.com/hunterlaidlawwork/hermes-port-rs) | port a machine's prior AI setup into Hermes — scan, plan, safe apply, Rust rebuild plans |
+| [craft-bridge-rs](https://github.com/hunterlaidlawwork/craft-bridge-rs) | bridge and control client for the 19 RUST ADOBE apps |
 
 - **How it works together:** [HOW-IT-WORKS.md](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/HOW-IT-WORKS.md)
-- **Stack manifest:** [stack.json](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/stack.json) · stack version `0.1.0` · this part `platform-dev-rs` synced from commit `f80dc23`
+- **Stack manifest:** [stack.json](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/stack.json) · stack version `0.1.0` · this part `platform-dev-rs` synced from commit `7ad1662`
 - **Self-description:** `stack-part.json` · **Canonical excerpt:** [POSITIONING.md](https://github.com/hunterlaidlawwork/hermes-stack/blob/main/POSITIONING.md)
 <!-- STACK:AUTO:END stack -->
 
