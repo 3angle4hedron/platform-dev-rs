@@ -4,14 +4,22 @@
 //! There is no way to run Xcode or the iOS Simulator on Linux: Apple's toolchain and SDKs are
 //! macOS-only, and QEMU cannot legally or practically emulate macOS/iOS on non-Apple hardware.
 //! Commands that need macOS return exit code 3 with that reason.
+//!
+//! `apple vm` is a separate, honest QEMU orchestrator for x86_64 macOS on Linux/KVM: it prepares
+//! the OVMF + OpenCore + Apple-SMC argv around an Apple recovery/installer image the user
+//! supplies. It downloads nothing (Apple's licence only allows macOS virtualization on Apple
+//! hardware, and macOS images are not redistributable) and refuses to "boot" when OpenCore, OVMF
+//! or the OSK string is missing.
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
 use crate::tools::{self, CliError};
+use crate::vm::{self, VmMeta};
 
 /// Inventory of Apple tooling on this host.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +68,10 @@ pub fn probe() -> AppleInfo {
         info.reason = Some(reason_unavailable());
         info.notes
             .push("scaffolding works on any host: platform-dev apple scaffold <ios-swiftui|macos-swiftui|swift-cli|c> NAME --out DIR".to_string());
+        info.notes.push(
+            "macOS VM orchestrator (unsupported by Apple): platform-dev apple vm ... needs KVM, OVMF, OpenCore, an OSK string and a user-supplied Apple recovery image; nothing is downloaded"
+                .to_string(),
+        );
         return info;
     }
     let xcode_select_path = tools::which("xcode-select");
@@ -476,6 +488,622 @@ pub fn cmd_scaffold(kind: &str, name: &str, out: &Path) -> Result<(), CliError> 
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// macOS VM orchestrator (QEMU/KVM + OVMF + OpenCore) — honest: user supplies Apple's image
+// ---------------------------------------------------------------------------------------------
+
+/// Root for macOS VM directories: `$PLATFORM_DEV_MACOS_VM_DIR` or `~/vms/macos`.
+pub fn vm_root() -> PathBuf {
+    if let Some(v) = env::var_os("PLATFORM_DEV_MACOS_VM_DIR") {
+        if !v.is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    tools::home_dir().join("vms/macos")
+}
+
+fn resolve_vm_dir(name: &str, dir: Option<&Path>) -> PathBuf {
+    match dir {
+        Some(d) => d.to_path_buf(),
+        None => vm_root().join(name),
+    }
+}
+
+const APPLE_LICENCE_NOTE: &str = "macOS virtualization is only licensed by Apple on Apple-branded hardware. This tool never downloads macOS images; you supply your own Apple recovery/installer image and OpenCore image.";
+
+/// Find OVMF code/vars firmware templates in the usual distro locations.
+pub fn find_ovmf() -> (Option<PathBuf>, Option<PathBuf>) {
+    let code_candidates = [
+        "/usr/share/OVMF/OVMF_CODE_4M.fd",
+        "/usr/share/ovmf/OVMF_CODE_4M.fd",
+        "/usr/share/edk2/x64/OVMF_CODE.4m.fd",
+        "/usr/share/OVMF/OVMF_CODE.fd",
+        "/usr/share/edk2-ovmf/x64/OVMF_CODE.fd",
+    ];
+    let vars_candidates = [
+        "/usr/share/OVMF/OVMF_VARS_4M.fd",
+        "/usr/share/ovmf/OVMF_VARS_4M.fd",
+        "/usr/share/edk2/x64/OVMF_VARS.4m.fd",
+        "/usr/share/OVMF/OVMF_VARS.fd",
+        "/usr/share/edk2-ovmf/x64/OVMF_VARS.fd",
+    ];
+    let code = code_candidates.iter().map(PathBuf::from).find(|p| p.is_file());
+    let vars = vars_candidates.iter().map(PathBuf::from).find(|p| p.is_file());
+    (code, vars)
+}
+
+fn image_format(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("qcow2") | Some("qcow") | Some("cow") => "qcow2",
+        _ => "raw",
+    }
+}
+
+/// Options for `apple vm create`.
+#[derive(Debug, Clone)]
+pub struct AppleVmCreateOpts {
+    pub name: String,
+    pub image: PathBuf,
+    pub opencore: Option<PathBuf>,
+    pub ovmf_code: Option<PathBuf>,
+    pub ovmf_vars: Option<PathBuf>,
+    pub mem: String,
+    pub cpus: u32,
+    pub disk: String,
+    pub dir: Option<PathBuf>,
+    pub dry_run: bool,
+}
+
+/// `platform-dev apple vm create`
+pub fn cmd_vm_create(opts: &AppleVmCreateOpts) -> Result<(), CliError> {
+    if !tools::safe_name(&opts.name) {
+        return Err(CliError::usage(format!(
+            "invalid VM name '{}': use letters, digits, '.', '_' or '-' (no leading dot or dash)",
+            opts.name
+        )));
+    }
+    if opts.cpus == 0 {
+        return Err(CliError::usage("--cpus must be at least 1"));
+    }
+    let mem_mb = vm::parse_mem_mb(&opts.mem)?;
+    let disk_gb = vm::parse_disk_gb(&opts.disk)?;
+    if !opts.image.is_file() {
+        return Err(CliError::failed(format!(
+            "macOS installer/recovery image not found: {} (provide your own Apple image; nothing is downloaded)",
+            opts.image.display()
+        )));
+    }
+    if let Some(oc) = &opts.opencore {
+        if !oc.is_file() {
+            return Err(CliError::failed(format!("OpenCore image not found: {}", oc.display())));
+        }
+    }
+    let dir = resolve_vm_dir(&opts.name, opts.dir.as_deref());
+    let disk = dir.join(format!("{}.qcow2", opts.name));
+    let meta_file = vm::meta_path(&dir, &opts.name);
+    if meta_file.exists() || disk.exists() {
+        return Err(CliError::failed(format!(
+            "refusing to overwrite existing VM '{}' in {}; pick another --name or remove the old files",
+            opts.name,
+            dir.display()
+        )));
+    }
+    let qemu_img = tools::which("qemu-img")
+        .ok_or_else(|| CliError::failed("qemu-img not found: install qemu-utils (sudo apt install qemu-utils)"))?;
+    let args = vm::qemu_img_create_args(&disk, disk_gb, None);
+    let (found_code, found_vars) = find_ovmf();
+    let code = opts.ovmf_code.clone().or(found_code);
+    if let Some(c) = &code {
+        if !c.is_file() {
+            return Err(CliError::failed(format!("OVMF code file not found: {}", c.display())));
+        }
+    }
+    let vars_template = opts.ovmf_vars.clone().or(found_vars);
+    if let Some(v) = &vars_template {
+        if !v.is_file() {
+            return Err(CliError::failed(format!("OVMF vars file not found: {}", v.display())));
+        }
+    }
+    if opts.dry_run {
+        println!("{}", tools::format_command(&qemu_img, &args));
+        println!("# would write metadata {}", meta_file.display());
+        println!("# note: {APPLE_LICENCE_NOTE}");
+        return Ok(());
+    }
+    fs::create_dir_all(&dir).map_err(|e| CliError::failed(format!("create {}: {e}", dir.display())))?;
+    let out = tools::run_capture(&qemu_img, &tools::as_strs(&args))?;
+    if !out.status.success() {
+        return Err(CliError::failed(format!(
+            "qemu-img create failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    if !disk.is_file() {
+        return Err(CliError::failed(format!("qemu-img reported success but {} is missing", disk.display())));
+    }
+    // OVMF vars must be writable, so keep a per-VM copy of the template rather than the shared one.
+    let vars_for_vm = match &vars_template {
+        Some(template) => {
+            let dst = dir.join("OVMF_VARS.fd");
+            fs::copy(template, &dst)
+                .map_err(|e| CliError::failed(format!("copy OVMF vars to {}: {e}", dst.display())))?;
+            Some(dst.display().to_string())
+        }
+        None => None,
+    };
+    let mut meta = VmMeta::new(&opts.name, "macos", &dir, &disk, mem_mb, opts.cpus, disk_gb);
+    meta.display = "vnc".to_string();
+    meta.vnc_port = 5901;
+    meta.disk_bus = "virtio".to_string();
+    meta.installer_image =
+        Some(fs::canonicalize(&opts.image).unwrap_or_else(|_| opts.image.clone()).display().to_string());
+    meta.opencore =
+        opts.opencore.as_ref().map(|p| fs::canonicalize(p).unwrap_or_else(|_| p.clone()).display().to_string());
+    meta.ovmf_code = code.map(|p| p.display().to_string());
+    meta.ovmf_vars = vars_for_vm;
+    vm::save_meta(&dir, &meta)?;
+    println!("created macOS VM '{}' in {}", opts.name, dir.display());
+    println!("  disk:    {} ({} GiB)", disk.display(), disk_gb);
+    println!("  image:   {}", meta.installer_image.as_deref().unwrap_or("-"));
+    match &meta.opencore {
+        Some(oc) => println!("  opencore: {oc}"),
+        None => println!("  opencore: missing (pass --opencore OpenCore.qcow2 or --opencore at run)"),
+    }
+    match &meta.ovmf_code {
+        Some(c) => println!("  ovmf:    code {c}, vars {}", meta.ovmf_vars.as_deref().unwrap_or("missing")),
+        None => println!("  ovmf:    not found (install ovmf or pass --ovmf-code/--ovmf-vars)"),
+    }
+    println!("  meta:    {}", meta_file.display());
+    println!("note: {APPLE_LICENCE_NOTE}");
+    println!("next: platform-dev apple vm run --name {} --osk <apple-smc-osk> --install", opts.name);
+    Ok(())
+}
+
+/// Build the full `qemu-system-x86_64` argv for a macOS VM. Pure so tests lock down the layout.
+#[allow(clippy::too_many_arguments)]
+pub fn build_vm_args(
+    meta: &VmMeta,
+    osk: &str,
+    opencore: &Path,
+    ovmf_code: &Path,
+    ovmf_vars: &Path,
+    install: bool,
+    display: &str,
+    qmp_sock: &Path,
+) -> Vec<String> {
+    let mut a: Vec<String> = vec![
+        "-name".into(),
+        meta.name.clone(),
+        "-machine".into(),
+        "q35".into(),
+        "-accel".into(),
+        "kvm".into(),
+        "-cpu".into(),
+        "Penryn,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on".into(),
+        "-smp".into(),
+        meta.cpus.to_string(),
+        "-m".into(),
+        meta.mem_mb.to_string(),
+        "-device".into(),
+        format!("isa-applesmc,osk={osk}"),
+        "-drive".into(),
+        format!("if=pflash,format=raw,readonly=on,file={}", ovmf_code.display()),
+        "-drive".into(),
+        format!("if=pflash,format=raw,file={}", ovmf_vars.display()),
+        "-drive".into(),
+        format!("if=none,id=opencore,format=qcow2,file={}", opencore.display()),
+        "-device".into(),
+        "ide-hd,bus=ide.0,drive=opencore".into(),
+        "-drive".into(),
+        format!("file={},if=none,id=disk0,format=qcow2", meta.disk),
+        "-device".into(),
+        "virtio-blk-pci,drive=disk0".into(),
+    ];
+    if install {
+        if let Some(image) = &meta.installer_image {
+            let img = Path::new(image);
+            a.extend([
+                "-drive".into(),
+                format!("file={image},if=none,id=install,format={}", image_format(img)),
+                "-device".into(),
+                "ide-hd,bus=ide.2,drive=install".into(),
+            ]);
+        }
+    }
+    a.extend([
+        "-netdev".into(),
+        "user,id=net0".into(),
+        "-device".into(),
+        "virtio-net-pci,netdev=net0".into(),
+        "-device".into(),
+        "qemu-xhci".into(),
+        "-device".into(),
+        "usb-tablet".into(),
+        "-device".into(),
+        "usb-kbd".into(),
+    ]);
+    match display {
+        "vnc" => a.extend([
+            "-display".into(),
+            "none".into(),
+            "-vnc".into(),
+            format!("127.0.0.1:{}", meta.vnc_port.saturating_sub(5900)),
+        ]),
+        "gtk" => a.extend(["-display".into(), "gtk".into()]),
+        _ => a.extend(["-display".into(), "none".into()]),
+    }
+    a.extend(["-qmp".into(), format!("unix:{},server=on,wait=off", qmp_sock.display())]);
+    a
+}
+
+/// Options for `apple vm run`.
+#[derive(Debug, Clone)]
+pub struct AppleVmRunOpts {
+    pub name: String,
+    pub install: bool,
+    pub headless: bool,
+    pub osk: Option<String>,
+    pub opencore: Option<PathBuf>,
+    pub dir: Option<PathBuf>,
+    pub dry_run: bool,
+}
+
+/// `platform-dev apple vm run`
+pub fn cmd_vm_run(opts: &AppleVmRunOpts) -> Result<(), CliError> {
+    if !tools::safe_name(&opts.name) {
+        return Err(CliError::usage(format!("invalid VM name '{}'", opts.name)));
+    }
+    let dir = resolve_vm_dir(&opts.name, opts.dir.as_deref());
+    let meta = vm::load_meta(&dir, &opts.name).map_err(|e| {
+        CliError::failed(format!(
+            "{} — create it first: platform-dev apple vm create --name {} --image <apple-recovery-image> --opencore <OpenCore.qcow2>",
+            e.message, opts.name
+        ))
+    })?;
+    if !Path::new(&meta.disk).is_file() {
+        return Err(CliError::failed(format!("VM disk missing: {}", meta.disk)));
+    }
+    if let Some(pid) = vm::running_pid(&dir) {
+        return Err(CliError::failed(format!(
+            "VM '{}' is already running (pid {pid}); stop it first: platform-dev apple vm stop --name {}",
+            opts.name, opts.name
+        )));
+    }
+    let opencore = match opts
+        .opencore
+        .clone()
+        .or_else(|| meta.opencore.as_ref().map(PathBuf::from))
+    {
+        Some(p) => p,
+        None => {
+            return Err(CliError::failed(
+                "OpenCore image required: macOS on QEMU boots through OpenCore (e.g. OpenCore.qcow2 from docker-osx/osx-KVM). Pass --opencore PATH to `apple vm create` or `apple vm run`; nothing is downloaded.",
+            ))
+        }
+    };
+    if !opencore.is_file() {
+        return Err(CliError::failed(format!("OpenCore image not found: {}", opencore.display())));
+    }
+    let osk = opts.osk.clone().or_else(|| env::var("PLATFORM_DEV_OSK").ok()).unwrap_or_default();
+    if osk.trim().is_empty() {
+        return Err(CliError::failed(
+            "Apple SMC OSK string required: pass --osk or set PLATFORM_DEV_OSK (extract it from your own Apple hardware/docker-osx config; this tool does not ship Apple's OSK)",
+        ));
+    }
+    let (found_code, found_vars) = find_ovmf();
+    let ovmf_code = meta
+        .ovmf_code
+        .as_ref()
+        .map(PathBuf::from)
+        .or(found_code)
+        .ok_or_else(|| {
+            CliError::failed(
+                "OVMF firmware not found: install ovmf (sudo apt install ovmf) or pass --ovmf-code/--ovmf-vars to `apple vm create`",
+            )
+        })?;
+    if !ovmf_code.is_file() {
+        return Err(CliError::failed(format!("OVMF code file not found: {}", ovmf_code.display())));
+    }
+    let ovmf_vars = match meta.ovmf_vars.as_ref().map(PathBuf::from).filter(|p| p.is_file()) {
+        Some(p) => p,
+        None => {
+            let template = found_vars.ok_or_else(|| {
+                CliError::failed(
+                    "OVMF vars template not found: install ovmf (sudo apt install ovmf) or pass --ovmf-vars to `apple vm create`",
+                )
+            })?;
+            if opts.dry_run {
+                dir.join("OVMF_VARS.fd")
+            } else {
+                let dst = dir.join("OVMF_VARS.fd");
+                fs::copy(&template, &dst)
+                    .map_err(|e| CliError::failed(format!("copy OVMF vars to {}: {e}", dst.display())))?;
+                dst
+            }
+        }
+    };
+    let qemu = tools::which("qemu-system-x86_64")
+        .ok_or_else(|| CliError::failed("qemu-system-x86_64 not found: install qemu-system-x86"))?;
+    let kvm = tools::kvm_available();
+    let display = if opts.headless { "vnc".to_string() } else { meta.display.clone() };
+    let qmp = vm::qmp_path(&dir);
+    let args = build_vm_args(&meta, osk.trim(), &opencore, &ovmf_code, &ovmf_vars, opts.install, &display, &qmp);
+    if opts.dry_run {
+        println!("{}", tools::format_command(&qemu, &args));
+        println!("# VNC: 127.0.0.1:{}", meta.vnc_port);
+        println!("# note: {APPLE_LICENCE_NOTE}");
+        if !kvm {
+            println!("# note: KVM unavailable (/dev/kvm); macOS cannot practically run under TCG");
+        }
+        return Ok(());
+    }
+    if !kvm {
+        return Err(CliError::failed(
+            "macOS VM needs KVM (/dev/kvm missing or not writable); QEMU TCG cannot practically boot macOS. Add your user to the kvm group or enable VT-x/AMD-V.",
+        ));
+    }
+    let _ = fs::remove_file(&qmp);
+    let log = vm::log_path(&dir);
+    let pid = vm::spawn_detached(&qemu, &args, &log, &dir)?;
+    println!("started macOS VM '{}' (pid {pid})", opts.name);
+    println!("  qmp:   {}", qmp.display());
+    println!("  log:   {}", log.display());
+    if display == "vnc" {
+        println!("  vnc:   127.0.0.1:{} (display :{})", meta.vnc_port, meta.vnc_port.saturating_sub(5900));
+    }
+    println!("  stop:  platform-dev apple vm stop --name {}", opts.name);
+    println!("note: {APPLE_LICENCE_NOTE}");
+    Ok(())
+}
+
+/// `platform-dev apple vm list`
+pub fn cmd_vm_list(json: bool) -> Result<(), CliError> {
+    let root = vm_root();
+    let metas = vm::list_metas(&root);
+    let rows: Vec<(VmMeta, Option<u32>)> = metas
+        .into_iter()
+        .map(|m| {
+            let pid = vm::running_pid(Path::new(&m.dir));
+            (m, pid)
+        })
+        .collect();
+    if json {
+        let vms: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(m, pid)| {
+                let mut v = serde_json::to_value(m).unwrap_or(serde_json::Value::Null);
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("running".to_string(), serde_json::json!(pid.is_some()));
+                    obj.insert("pid".to_string(), serde_json::json!(pid));
+                }
+                v
+            })
+            .collect();
+        let v = serde_json::json!({"root": tools::display_path(&root), "kvm": tools::kvm_available(), "vms": vms});
+        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+        return Ok(());
+    }
+    println!("macOS VM dir: {}", tools::display_path(&root));
+    if rows.is_empty() {
+        println!("macOS VMs: none (create one: platform-dev apple vm create --name macos --image <apple-image> --opencore <OpenCore.qcow2>)");
+        return Ok(());
+    }
+    println!(
+        "{:<16} {:<8} {:<8} {:<7} {:<6} {:>6} {:>4}  OPENCORE",
+        "NAME", "STATE", "PID", "DISPLAY", "VNC", "RAM", "CPU"
+    );
+    for (m, pid) in &rows {
+        println!(
+            "{:<16} {:<8} {:<8} {:<7} {:<6} {:>4}G {:>4}  {}",
+            m.name,
+            if pid.is_some() { "running" } else { "stopped" },
+            pid.map(|p| p.to_string()).unwrap_or_else(|| "-".to_string()),
+            m.display,
+            m.vnc_port,
+            m.mem_mb / 1024,
+            m.cpus,
+            m.opencore.as_deref().unwrap_or("-")
+        );
+    }
+    Ok(())
+}
+
+/// `platform-dev apple vm stop --name N [--force]`
+pub fn cmd_vm_stop(name: &str, force: bool, dir: Option<&Path>) -> Result<(), CliError> {
+    if !tools::safe_name(name) {
+        return Err(CliError::usage(format!("invalid VM name '{name}'")));
+    }
+    let dir = resolve_vm_dir(name, dir);
+    let _meta = vm::load_meta(&dir, name)?;
+    match vm::stop_vm(&dir, force, 20)? {
+        Some(res) => println!("stopped macOS VM '{name}' (pid {}) via {}", res.pid, res.method),
+        None => println!("macOS VM '{name}' is not running"),
+    }
+    Ok(())
+}
+
+/// `platform-dev apple vm screenshot --name N --out FILE`
+pub fn cmd_vm_screenshot(name: &str, out: &Path, dir: Option<&Path>) -> Result<(), CliError> {
+    if !tools::safe_name(name) {
+        return Err(CliError::usage(format!("invalid VM name '{name}'")));
+    }
+    let dir = resolve_vm_dir(name, dir);
+    let _meta = vm::load_meta(&dir, name)?;
+    let bytes = vm::screendump(&dir, out)?;
+    println!("saved {} ({bytes} bytes) from macOS VM '{name}' via QMP screendump", out.display());
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// osxcross build (`platform-dev apple cross`)
+// ---------------------------------------------------------------------------------------------
+
+/// Options for `apple cross`.
+#[derive(Debug, Clone)]
+pub struct AppleCrossOpts {
+    pub dir: Option<PathBuf>,
+    pub release: bool,
+    pub target: String,
+    pub sdk: Option<PathBuf>,
+    pub osxcross: Option<PathBuf>,
+    pub dry_run: bool,
+}
+
+/// Cargo argv for a macOS cross build.
+pub fn cross_args(release: bool, target: &str) -> Vec<String> {
+    let mut args = vec!["build".to_string(), "--target".to_string(), target.to_string()];
+    if release {
+        args.push("--release".to_string());
+    }
+    args
+}
+
+/// osxcross clang wrapper name for a Rust macOS target triple.
+pub fn clang_wrapper(target: &str) -> Result<&'static str, CliError> {
+    match target {
+        "x86_64-apple-darwin" => Ok("o64-clang"),
+        "aarch64-apple-darwin" => Ok("oa64-clang"),
+        other => Err(CliError::usage(format!(
+            "unsupported macOS target '{other}' (x86_64-apple-darwin | aarch64-apple-darwin)"
+        ))),
+    }
+}
+
+/// Find the osxcross root: explicit `--osxcross`, `$OSXCROSS_ROOT`, `$OSXCROSS`, or `~/osxcross`.
+pub fn find_osxcross(explicit: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(p) = explicit {
+        candidates.push(p.to_path_buf());
+    }
+    for var in ["OSXCROSS_ROOT", "OSXCROSS"] {
+        if let Some(v) = env::var_os(var) {
+            if !v.is_empty() {
+                candidates.push(PathBuf::from(v));
+            }
+        }
+    }
+    candidates.push(tools::home_dir().join("osxcross"));
+    candidates.into_iter().find(|p| p.join("bin").is_dir() && p.join("SDK").is_dir())
+}
+
+fn newest_sdk(dir: &Path) -> Option<PathBuf> {
+    let rd = fs::read_dir(dir).ok()?;
+    let mut sdks: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("MacOSX") && n.ends_with(".sdk"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    sdks.sort();
+    sdks.pop()
+}
+
+/// Probe osxcross and the SDK; returns (root, wrapper clang, clang++, sdk).
+pub fn probe_osxcross(
+    explicit_root: Option<&Path>,
+    explicit_sdk: Option<&Path>,
+    target: &str,
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), CliError> {
+    let wrapper = clang_wrapper(target)?;
+    let root = find_osxcross(explicit_root).ok_or_else(|| {
+        CliError::failed(
+            "osxcross not found: clone https://github.com/tpoechtrager/osxcross, put an Apple SDK you extracted from Xcode (you supply it; this tool does not redistribute Apple SDKs) in osxcross/tarballs, run ./build.sh, then set OSXCROSS_ROOT or pass --osxcross DIR",
+        )
+    })?;
+    let clang = root.join("bin").join(wrapper);
+    let clangxx = root.join("bin").join(format!("{wrapper}++"));
+    for (path, name) in [(&clang, wrapper), (&clangxx, "clang++ wrapper")] {
+        if !tools::is_executable(path) {
+            return Err(CliError::failed(format!(
+                "osxcross {name} not found: {} (build osxcross for target {target})",
+                path.display()
+            )));
+        }
+    }
+    let sdk = match explicit_sdk {
+        Some(s) => {
+            if !s.is_dir() {
+                return Err(CliError::failed(format!("macOS SDK directory not found: {}", s.display())));
+            }
+            s.to_path_buf()
+        }
+        None => newest_sdk(&root.join("SDK")).ok_or_else(|| {
+            CliError::failed(format!(
+                "no MacOSX*.sdk under {}; extract an Apple SDK from your Xcode into osxcross/SDK (or pass --sdk DIR)",
+                root.join("SDK").display()
+            ))
+        })?,
+    };
+    Ok((root, clang, clangxx, sdk))
+}
+
+/// Environment overrides for an osxcross cargo build (pure; unit-tested).
+pub fn osxcross_env(root: &Path, clang: &Path, clangxx: &Path, sdk: &Path, target: &str) -> Vec<(String, String)> {
+    let underscore = target.replace('-', "_");
+    let upper = target.replace('-', "_").to_ascii_uppercase();
+    let mut path = format!("{}", root.join("bin").display());
+    if let Some(existing) = env::var_os("PATH") {
+        path.push(':');
+        path.push_str(&existing.to_string_lossy());
+    }
+    vec![
+        ("PATH".to_string(), path),
+        ("OSXCROSS_ROOT".to_string(), root.display().to_string()),
+        ("SDKROOT".to_string(), sdk.display().to_string()),
+        (format!("CC_{underscore}"), clang.display().to_string()),
+        (format!("CXX_{underscore}"), clangxx.display().to_string()),
+        (format!("CARGO_TARGET_{upper}_LINKER"), clang.display().to_string()),
+    ]
+}
+
+/// `platform-dev apple cross [--dir DIR] [--release] [--target TRIPLE] [--sdk SDK] [--osxcross DIR]`
+pub fn cmd_cross(opts: &AppleCrossOpts) -> Result<(), CliError> {
+    let (root, clang, clangxx, sdk) = probe_osxcross(opts.osxcross.as_deref(), opts.sdk.as_deref(), &opts.target)?;
+    let dir = match opts.dir.as_deref() {
+        Some(d) => d.to_path_buf(),
+        None => env::current_dir().map_err(|e| CliError::failed(format!("current directory: {e}")))?,
+    };
+    if !dir.is_dir() {
+        return Err(CliError::failed(format!("project directory not found: {}", dir.display())));
+    }
+    let args = cross_args(opts.release, &opts.target);
+    let envs = osxcross_env(&root, &clang, &clangxx, &sdk, &opts.target);
+    if opts.dry_run {
+        let mut parts: Vec<String> =
+            envs.iter().filter(|(k, _)| k != "PATH").map(|(k, v)| format!("{k}={}", tools::shell_quote(v))).collect();
+        parts.push(tools::format_command(Path::new("cargo"), &args));
+        println!("{}", parts.join(" "));
+        println!("# in {}", dir.display());
+        return Ok(());
+    }
+    let cargo = env::var_os("CARGO")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .or_else(|| tools::which("cargo"))
+        .ok_or_else(|| CliError::failed("cargo not found: install Rust (https://rustup.rs)"))?;
+    let mut cmd = Command::new(&cargo);
+    cmd.args(&args).current_dir(&dir);
+    for (k, v) in &envs {
+        cmd.env(k, v);
+    }
+    let status =
+        cmd.status().map_err(|e| CliError::failed(format!("cannot run {}: {e}", tools::display_path(&cargo))))?;
+    if !status.success() {
+        return Err(CliError::failed(format!(
+            "cargo build for {} failed ({status}); check `rustup target add {}` and the osxcross SDK",
+            opts.target, opts.target
+        )));
+    }
+    let profile = if opts.release { "release" } else { "debug" };
+    println!("built: {}/target/{}/{profile}", dir.display(), opts.target);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,5 +1165,92 @@ mod tests {
         let dir = std::env::temp_dir().join("platform-dev-apple-unit-kind");
         let err = scaffold("rust-gui", "Demo", &dir).unwrap_err();
         assert_eq!(err.code, tools::EXIT_USAGE);
+    }
+
+    #[test]
+    fn macos_vm_argv_has_opencore_applesmc_ovmf_penryn() {
+        let mut meta = VmMeta::new(
+            "macos",
+            "macos",
+            Path::new("/vms/macos/macos"),
+            Path::new("/vms/macos/macos.qcow2"),
+            8192,
+            4,
+            64,
+        );
+        meta.installer_image = Some("/images/BaseSystem.qcow2".into());
+        meta.display = "vnc".into();
+        meta.vnc_port = 5901;
+        let args = build_vm_args(
+            &meta,
+            "OSKSTRING",
+            Path::new("/opt/OpenCore.qcow2"),
+            Path::new("/usr/share/OVMF/OVMF_CODE_4M.fd"),
+            Path::new("/vms/macos/OVMF_VARS.fd"),
+            true,
+            "vnc",
+            Path::new("/vms/macos/qmp.sock"),
+        );
+        let joined = args.join(" ");
+        for want in [
+            "-name macos",
+            "-machine q35",
+            "-accel kvm",
+            "-cpu Penryn,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on",
+            "-smp 4 -m 8192",
+            "-device isa-applesmc,osk=OSKSTRING",
+            "-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
+            "-drive if=pflash,format=raw,file=/vms/macos/OVMF_VARS.fd",
+            "-drive if=none,id=opencore,format=qcow2,file=/opt/OpenCore.qcow2",
+            "-device ide-hd,bus=ide.0,drive=opencore",
+            "-device virtio-blk-pci,drive=disk0",
+            "file=/images/BaseSystem.qcow2,if=none,id=install,format=qcow2",
+            "-device ide-hd,bus=ide.2,drive=install",
+            "-netdev user,id=net0",
+            "-device virtio-net-pci,netdev=net0",
+            "-display none -vnc 127.0.0.1:1",
+            "-qmp unix:/vms/macos/qmp.sock,server=on,wait=off",
+        ] {
+            assert!(joined.contains(want), "missing `{want}` in:\n{joined}");
+        }
+        let no_install = build_vm_args(
+            &meta,
+            "OSKSTRING",
+            Path::new("/opt/OpenCore.qcow2"),
+            Path::new("/usr/share/OVMF/OVMF_CODE_4M.fd"),
+            Path::new("/vms/macos/OVMF_VARS.fd"),
+            false,
+            "vnc",
+            Path::new("/vms/macos/qmp.sock"),
+        )
+        .join(" ");
+        assert!(!no_install.contains("id=install"));
+        assert_eq!(image_format(Path::new("/x/BaseSystem.img")), "raw");
+        assert_eq!(image_format(Path::new("/x/BaseSystem.qcow2")), "qcow2");
+    }
+
+    #[test]
+    fn apple_cross_args_and_wrappers() {
+        assert_eq!(cross_args(false, "x86_64-apple-darwin"), vec!["build", "--target", "x86_64-apple-darwin"]);
+        assert_eq!(
+            cross_args(true, "aarch64-apple-darwin"),
+            vec!["build", "--target", "aarch64-apple-darwin", "--release"]
+        );
+        assert_eq!(clang_wrapper("x86_64-apple-darwin").unwrap(), "o64-clang");
+        assert_eq!(clang_wrapper("aarch64-apple-darwin").unwrap(), "oa64-clang");
+        assert_eq!(clang_wrapper("riscv64-unknown-linux-gnu").unwrap_err().code, tools::EXIT_USAGE);
+        let envs = osxcross_env(
+            Path::new("/opt/osxcross"),
+            Path::new("/opt/osxcross/bin/o64-clang"),
+            Path::new("/opt/osxcross/bin/o64-clang++"),
+            Path::new("/opt/osxcross/SDK/MacOSX14.5.sdk"),
+            "x86_64-apple-darwin",
+        );
+        let map: std::collections::BTreeMap<&str, &str> = envs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(map["CC_x86_64_apple_darwin"], "/opt/osxcross/bin/o64-clang");
+        assert_eq!(map["CXX_x86_64_apple_darwin"], "/opt/osxcross/bin/o64-clang++");
+        assert_eq!(map["CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER"], "/opt/osxcross/bin/o64-clang");
+        assert_eq!(map["SDKROOT"], "/opt/osxcross/SDK/MacOSX14.5.sdk");
+        assert!(map["PATH"].starts_with("/opt/osxcross/bin:"));
     }
 }

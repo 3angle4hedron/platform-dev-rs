@@ -25,7 +25,8 @@ Reports the host OS/arch and, per platform, what exists: Android SDK root, adb, 
 avdmanager, sdkmanager, NDK, build-tools, platforms, system images, AVDs (source `emulator` or
 `avd-dir`), scrcpy; Apple `available` + reason + xcode-select/xcodebuild/xcrun/simctl/swift/codesign;
 Windows rustup, `x86_64-pc-windows-gnu` target, mingw gcc/ld, wine, qemu; Linux qemu-system,
-qemu-img, virsh, flatpak, appimagetool, systemctl, KVM. Always exits 0.
+qemu-img, virsh, docker + docker-server (daemon version), flatpak, appimagetool, systemctl, KVM.
+Always exits 0. Missing tools are reported as missing with an install hint; nothing is assumed.
 
 JSON shape: `{"tool","version","host":{"os","arch","macos"},"android":{...},"apple":{...},
 "windows":{...},"linux":{...}}`.
@@ -187,6 +188,61 @@ Kinds:
 Name: ASCII letter then letters/digits/underscore (exit 2 otherwise). Unknown kind: exit 2. Any
 existing target file: exit 1 with `refusing to overwrite existing file ...`.
 
+### vm create
+
+```sh
+platform-dev apple vm create --name N --image FILE [--opencore FILE] [--mem 8G] [--cpus 4] \
+  [--disk 64G] [--ovmf-code FILE] [--ovmf-vars FILE] [--dir DIR] [--dry-run]
+```
+
+Creates a macOS VM directory (default `$PLATFORM_DEV_MACOS_VM_DIR` or `~/vms/macos/<name>`), a
+qcow2 disk via `qemu-img create`, and `<name>.json` metadata. `--image` is an Apple
+recovery/installer image you supply (no download; Apple licence note printed). `--opencore` is an
+OpenCore qcow2 image (docker-osx / osx-KVM style; can also be passed at run). OVMF code/vars are
+auto-detected under `/usr/share/OVMF` unless given; the vars template is copied per VM to
+`OVMF_VARS.fd`. Refuses to overwrite an existing metadata/disk (exit 1); invalid name/mem/disk ->
+exit 2.
+
+### vm run
+
+```sh
+platform-dev apple vm run --name N [--install] [--headless] --osk STRING [--opencore FILE] \
+  [--vm-dir DIR] [--dry-run]
+```
+
+Requires the disk, an OpenCore image, an OSK string (`--osk` or `$PLATFORM_DEV_OSK`) and OVMF
+(exit 1 with the exact missing piece otherwise). Builds:
+`qemu-system-x86_64 -name N -machine q35 -accel kvm -cpu Penryn,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on
+-smp CPUS -m MEM -device isa-applesmc,osk=OSK`, OVMF pflash code/vars, OpenCore on `ide.0`, target
+disk on virtio-blk, optional `--install` image on `ide.2`, virtio NIC, xHCI/USB tablet/keyboard,
+VNC headless display and QMP socket. `--dry-run` prints argv even without KVM; a real run requires
+`/dev/kvm` (exit 1 otherwise). Detached spawn with `qemu.pid` and `qemu.log`.
+
+### vm list / stop / screenshot
+
+```sh
+platform-dev apple vm list [--json]
+platform-dev apple vm stop --name N [--force] [--vm-dir DIR]
+platform-dev apple vm screenshot --name N --out FILE [--vm-dir DIR]
+```
+
+Same metadata/pidfile/QMP lifecycle as `windows vm`: JSON `{root,kvm,vms:[...]}`; stop via QMP
+`system_powerdown`, then SIGTERM/SIGKILL (`--force` = SIGKILL); screenshot via QMP `screendump`
+PNG with magic check.
+
+### cross
+
+```sh
+platform-dev apple cross [--dir DIR] [--release] [--target TRIPLE] [--sdk DIR] [--osxcross DIR] [--dry-run]
+```
+
+Targets `x86_64-apple-darwin` (`o64-clang`/`o64-clang++`) or `aarch64-apple-darwin`
+(`oa64-clang`/`oa64-clang++`). Finds osxcross via `--osxcross`, `$OSXCROSS_ROOT`, `$OSXCROSS`,
+`~/osxcross`; SDK via `--sdk` or newest `MacOSX*.sdk` under `<osxcross>/SDK`. Runs
+`cargo build --target TRIPLE [--release]` with `PATH`, `OSXCROSS_ROOT`, `SDKROOT`,
+`CC_<triple_underscores>`, `CXX_<triple_underscores>`, `CARGO_TARGET_<TRIPLE_UPPER>_LINKER`.
+Missing osxcross/SDK/wrappers exits 1 with setup instructions; `--dry-run` prints env + command.
+
 ## windows
 
 ### setup-gnu
@@ -219,6 +275,92 @@ platform-dev windows run-wine EXE [--dry-run] [-- ARGS...]
 
 Runs `wine EXE ARGS...` (or `wine64`). Exit 1 when the exe or Wine is missing; propagates the
 program's exit code otherwise.
+
+### vm create
+
+```sh
+platform-dev windows vm create --name N --iso FILE|--qcow2 FILE [--mem 4G] [--cpus 4] \
+  [--disk 40G] [--display vnc|gtk|none] [--vnc-port 5901] [--disk-bus virtio|ide] \
+  [--dir DIR] [--dry-run]
+```
+
+Exactly one of `--iso` (fresh blank qcow2 from installer media) or `--qcow2` (qcow2 overlay
+`-b <base> -F qcow2`, base file untouched; overlay inherits the base virtual size). Memory/disk
+accept `4G`/`4096M`/`4096` forms. VM dir defaults to `$PLATFORM_DEV_WINDOWS_VM_DIR` or
+`~/vms/<name>`; writes `<name>.qcow2` and `<name>.json` (schema, name, kind `windows`, dir, disk,
+base, iso, mem_mb, cpus, disk_gb, display, vnc_port, disk_bus, share_dir, rdp_port, guest_agent,
+created_unix). Refuses to overwrite existing files (exit 1); name/size/display/port errors -> exit 2.
+
+### vm run
+
+```sh
+platform-dev windows vm run --name N [--headless] [--port HOSTPORT] [--guest-agent] \
+  [--vm-dir DIR] [--dry-run]
+```
+
+Starts the VM detached (own process group, stdout/stderr -> `qemu.log`, pid -> `qemu.pid`).
+Argv: `-name N -machine q35 -accel kvm -cpu host|-accel tcg -cpu qemu64 -smp CPUS -m MEM`,
+`-drive file=DISK,if=none,id=disk0,format=qcow2` plus `virtio-blk-pci,drive=disk0` (or
+`ide-hd,drive=disk0,bus=ide.0` with `--disk-bus ide`), optional ISO cdrom, `-netdev user,id=net0`
+(+ `hostfwd=tcp:127.0.0.1:HOSTPORT-:3389` with `--port`), `e1000e` NIC, `qemu-xhci`+`usb-tablet`,
+`-audiodev none,id=snd0` + `intel-hda` + `hda-duplex`, optional `-virtfs local,path=DIR,mount_tag=share,security_model=none`,
+optional virtio-serial guest-agent chardev (`qga.sock`, `org.qemu.guest_agent.0`), display
+`vnc` (`-display none -vnc 127.0.0.1:<vnc_port-5900>`)/`gtk`/`none`, and
+`-qmp unix:<dir>/qmp.sock,server=on,wait=off`. `--headless` forces the VNC path. If QEMU exits
+within 400 ms the error includes the log tail. Running VM -> exit 1 `already running`.
+
+### vm list
+
+```sh
+platform-dev windows vm list [--json]
+```
+
+Scans `$PLATFORM_DEV_WINDOWS_VM_DIR` (default `~/vms`) one level deep for `<x>.json` metadata,
+reports running state and pid from the pidfile (stale pidfiles are removed). JSON:
+`{root,kvm,vms:[{...metadata, running, pid}]}`.
+
+### vm stop
+
+```sh
+platform-dev windows vm stop --name N [--force] [--vm-dir DIR]
+```
+
+Graceful: QMP `system_powerdown`, wait up to 20 s, SIGTERM, wait 5 s, SIGKILL. `--force` sends
+SIGKILL immediately. Prints the method used; `not running` (exit 0) when no live pid.
+
+### vm screenshot
+
+```sh
+platform-dev windows vm screenshot --name N --out FILE [--vm-dir DIR]
+```
+
+Connects to `qmp.sock`, sends `qmp_capabilities` then
+`{"execute":"screendump","arguments":{"filename":ABS,"format":"png"}}`, verifies PNG magic and
+prints the byte count. Exit 1 when the VM is not running, QMP fails or output is not a PNG.
+
+### vm share
+
+```sh
+platform-dev windows vm share --name N --dir DIR [--vm-dir DIR]
+```
+
+Stores `share_dir` in metadata so the next `vm run` passes
+`-virtfs local,path=DIR,mount_tag=share,security_model=none`. Restart needed if running. Prints
+Windows-side options: Windows has no inbox 9p client; use QEMU SMB (`-netdev user,id=net0,smb=DIR`,
+host samba, `\\10.0.2.4\qemu`), WinFsp + VirtIO-FS, or a FAT/ISO disk.
+
+### vm exec / smoke-test
+
+```sh
+platform-dev windows vm exec --name N --exe WINPATH [--timeout 30] [-- args...] [--vm-dir DIR]
+platform-dev windows vm smoke-test --name N --exe WINPATH [--timeout 30] [-- args...] [--vm-dir DIR]
+```
+
+Requires a VM started with `--guest-agent` and `qemu-guest-agent` installed in Windows. Sends QMP
+`guest-exec` (`capture-output`), polls `guest-exec-status`, decodes base64 stdout/stderr and
+prints the exit; `smoke-test` additionally fails (exit 1) on a non-zero exit code. Without the
+guest-agent channel: exit 1 `not available without guest agent (qemu-guest-agent on
+org.qemu.guest_agent.0)`.
 
 ## linux
 
@@ -260,8 +402,30 @@ note is printed. Missing disk → exit 1 with the create command. `--display` mu
 platform-dev linux vm check [--json]
 ```
 
-Host and tool inventory: `qemu_system`, `qemu_img`, `virsh`, `flatpak`, `appimagetool`, `systemctl`,
-`kvm`, `notes`.
+Host and tool inventory: `qemu_system`, `qemu_img`, `virsh`, `docker`, `docker_server`, `flatpak`,
+`appimagetool`, `systemctl`, `kvm`, `notes`.
+
+### container run
+
+```sh
+platform-dev linux container run --image IMAGE [--name N] [--detach] [--cmd "CMD ARGS"] [-- CMD ARGS...]
+```
+
+Runs `docker run --rm [-d] [--name N] IMAGE [CMD...]` with inherited stdio. `-- CMD ARGS...` is
+passed as argv; `--cmd STRING` is split quote-aware into argv (single/double quotes, no shell).
+Images starting with `-` and invalid names are rejected (exit 2). Docker missing or non-zero exit
+-> exit 1.
+
+### container list / stop
+
+```sh
+platform-dev linux container list [--json]
+platform-dev linux container stop --name N
+```
+
+`list` runs `docker ps -a` (table with ID/Names/Image/Status; `--json` wraps the `{{json .}}`
+lines as `{"containers":[...]}`). `stop` runs `docker stop N`. Containers have no display, so
+screenshots do not apply.
 
 ## skill
 

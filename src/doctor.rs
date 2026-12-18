@@ -107,6 +107,13 @@ pub fn cmd_doctor(sdk: &Sdk, json: bool) -> Result<(), CliError> {
     opt_tool("wine", &r.windows.wine, "sudo apt install wine64");
     opt_tool("qemu-system", &r.linux.qemu_system, "sudo apt install qemu-system-x86");
     opt_tool("qemu-img", &r.linux.qemu_img, "sudo apt install qemu-utils");
+    opt_tool("docker", &r.linux.docker, "install Docker Engine");
+    match &r.linux.docker_server {
+        Some(v) => println!("  {:<14} ok      daemon {v}", "docker-server"),
+        None => {
+            println!("  {:<14} {}", "docker-server", if r.linux.docker.is_some() { "not reachable" } else { "missing" })
+        }
+    }
     opt_tool("flatpak", &r.linux.flatpak, "sudo apt install flatpak flatpak-builder");
     opt_tool("appimagetool", &r.linux.appimagetool, "download AppImageKit appimagetool");
     opt_tool("systemctl", &r.linux.systemctl, "systemd not installed");
@@ -196,10 +203,11 @@ pub fn targets(sdk: &Sdk) -> Vec<TargetRow> {
         available: native || l.qemu_system.is_some(),
         toolchain: format!("{}-unknown-linux-gnu", tools::host_arch()),
         summary: format!(
-            "{}, qemu {}, kvm {}, flatpak {}",
+            "{}, qemu {}, kvm {}, docker {}, flatpak {}",
             if native { "native host" } else { "host is not Linux" },
             if l.qemu_system.is_some() { "found" } else { "missing" },
             if l.kvm { "available" } else { "unavailable" },
+            if l.docker.is_some() { "found" } else { "missing" },
             if l.flatpak.is_some() { "found" } else { "missing" }
         ),
     });

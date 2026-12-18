@@ -189,6 +189,119 @@ pub enum AppleCmd {
         #[arg(long, default_value = ".")]
         out: PathBuf,
     },
+    /// macOS VM orchestrator: QEMU/KVM + OVMF + OpenCore around your own Apple image (downloads nothing)
+    Vm {
+        #[command(subcommand)]
+        cmd: AppleVmCmd,
+    },
+    /// Cross-compile for macOS with osxcross when an Apple SDK and osxcross are present
+    Cross {
+        /// Cargo project directory (default: current directory)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Build with --release
+        #[arg(long)]
+        release: bool,
+        /// Rust target triple
+        #[arg(long, default_value = "x86_64-apple-darwin")]
+        target: String,
+        /// MacOSX*.sdk directory (default: newest under `<osxcross>/SDK`)
+        #[arg(long)]
+        sdk: Option<PathBuf>,
+        /// osxcross root (default: $OSXCROSS_ROOT, $OSXCROSS, ~/osxcross)
+        #[arg(long)]
+        osxcross: Option<PathBuf>,
+        /// Print the cargo command and environment instead of running it
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AppleVmCmd {
+    /// Create a macOS VM directory + disk (you supply the Apple image; OpenCore optional until run)
+    Create {
+        /// VM name ([A-Za-z0-9._-], no leading dot or dash)
+        #[arg(long)]
+        name: String,
+        /// macOS installer/recovery image you provide (Apple licence; nothing is downloaded)
+        #[arg(long)]
+        image: PathBuf,
+        /// OpenCore boot image (qcow2, e.g. from docker-osx/osx-KVM)
+        #[arg(long)]
+        opencore: Option<PathBuf>,
+        /// OVMF code firmware (default: auto-detected in /usr/share/OVMF)
+        #[arg(long)]
+        ovmf_code: Option<PathBuf>,
+        /// OVMF vars template (copied per VM at create)
+        #[arg(long)]
+        ovmf_vars: Option<PathBuf>,
+        /// Memory size (for example 8G or 8192M)
+        #[arg(long, default_value = "8G")]
+        mem: String,
+        /// vCPUs
+        #[arg(long, default_value_t = 4)]
+        cpus: u32,
+        /// Disk size (for example 64G)
+        #[arg(long, default_value = "64G")]
+        disk: String,
+        /// VM directory (default: `~/vms/macos/<name>`)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Print the qemu-img command instead of running it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Boot a macOS VM with QEMU/KVM (needs OpenCore, OVMF, OSK and KVM)
+    Run {
+        /// VM name created by `apple vm create`
+        #[arg(long)]
+        name: String,
+        /// Attach the installer/recovery image as an extra install drive for this boot
+        #[arg(long)]
+        install: bool,
+        /// Headless VNC display (127.0.0.1:5901)
+        #[arg(long)]
+        headless: bool,
+        /// Apple SMC OSK string (default: $PLATFORM_DEV_OSK)
+        #[arg(long)]
+        osk: Option<String>,
+        /// OpenCore image override (if not stored in metadata)
+        #[arg(long)]
+        opencore: Option<PathBuf>,
+        /// VM directory override (if created outside ~/vms/macos)
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+        /// Print the qemu-system-x86_64 command instead of running it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List macOS VMs (metadata + running state via pidfile)
+    List,
+    /// Stop a macOS VM (QMP system_powerdown, then SIGTERM/SIGKILL)
+    Stop {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Skip graceful shutdown and send SIGKILL
+        #[arg(long)]
+        force: bool,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+    },
+    /// Save a PNG screenshot through QMP screendump
+    Screenshot {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Output PNG path
+        #[arg(long)]
+        out: PathBuf,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -276,6 +389,146 @@ pub enum WindowsCmd {
         #[arg(long)]
         dry_run: bool,
     },
+    /// QEMU/KVM Windows VM lifecycle (create, run, list, stop, screenshot, share, exec)
+    Vm {
+        #[command(subcommand)]
+        cmd: WindowsVmCmd,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WindowsVmCmd {
+    /// Create a VM directory, qcow2 disk (fresh or overlay on --qcow2) and metadata JSON
+    Create {
+        /// VM name ([A-Za-z0-9._-], no leading dot or dash)
+        #[arg(long)]
+        name: String,
+        /// Windows installer ISO (fresh blank disk)
+        #[arg(long)]
+        iso: Option<PathBuf>,
+        /// Base qcow2 to overlay (base stays untouched; new overlay disk in the VM dir)
+        #[arg(long)]
+        qcow2: Option<PathBuf>,
+        /// Memory size (for example 4G or 4096M)
+        #[arg(long, default_value = "4G")]
+        mem: String,
+        /// vCPUs
+        #[arg(long, default_value_t = 4)]
+        cpus: u32,
+        /// Disk size (for example 40G)
+        #[arg(long, default_value = "40G")]
+        disk: String,
+        /// Display backend stored in metadata: vnc | gtk | none
+        #[arg(long, default_value = "vnc")]
+        display: String,
+        /// VNC port (5900..5999; 5901 = display :1)
+        #[arg(long, default_value_t = 5901)]
+        vnc_port: u16,
+        /// Disk bus: virtio (default) or ide (for images without virtio drivers)
+        #[arg(long, default_value = "virtio")]
+        disk_bus: String,
+        /// VM directory (default: `~/vms/<name>`)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Print the qemu-img command instead of creating anything
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Start a VM detached: q35 + KVM + disk + NIC + USB/audio + QMP (pidfile + log)
+    Run {
+        /// VM name created by `windows vm create`
+        #[arg(long)]
+        name: String,
+        /// Headless VNC display instead of the metadata display
+        #[arg(long)]
+        headless: bool,
+        /// Forward host 127.0.0.1:PORT to guest RDP 3389
+        #[arg(long)]
+        port: Option<u16>,
+        /// Attach the virtio-serial guest agent channel (org.qemu.guest_agent.0)
+        #[arg(long)]
+        guest_agent: bool,
+        /// VM directory override (if created outside ~/vms)
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+        /// Print the qemu-system-x86_64 command instead of starting it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List Windows VMs with metadata and running state
+    List,
+    /// Stop a VM: graceful ACPI powerdown via QMP, then SIGTERM, then SIGKILL
+    Stop {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Skip graceful shutdown and send SIGKILL
+        #[arg(long)]
+        force: bool,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+    },
+    /// Save a PNG screenshot through QMP screendump
+    Screenshot {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Output PNG path
+        #[arg(long)]
+        out: PathBuf,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+    },
+    /// Export a host directory to the VM with -virtfs (mount_tag=share)
+    Share {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Host directory to share
+        #[arg(long)]
+        dir: PathBuf,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+    },
+    /// Run a Windows executable in the guest via qemu-guest-agent (needs --guest-agent)
+    Exec {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Windows path of the executable (for example C:\\tools\\app.exe)
+        #[arg(long)]
+        exe: String,
+        /// Seconds to wait for the guest process
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+        /// Arguments passed to the executable after `--`
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// Run an executable in the guest and assert exit code 0 (needs qemu-guest-agent)
+    SmokeTest {
+        /// VM name
+        #[arg(long)]
+        name: String,
+        /// Windows path of the executable
+        #[arg(long)]
+        exe: String,
+        /// Seconds to wait for the guest process
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+        /// VM directory override
+        #[arg(long)]
+        vm_dir: Option<PathBuf>,
+        /// Arguments passed to the executable after `--`
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -284,6 +537,41 @@ pub enum LinuxCmd {
     Vm {
         #[command(subcommand)]
         cmd: LinuxVmCmd,
+    },
+    /// Docker distro sandbox: run, list and stop containers
+    Container {
+        #[command(subcommand)]
+        cmd: LinuxContainerCmd,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LinuxContainerCmd {
+    /// Run a container (docker run --rm [--name N] [--detach] IMAGE [CMD...])
+    Run {
+        /// Docker image (for example ubuntu:24.04)
+        #[arg(long)]
+        image: String,
+        /// Container name (--name)
+        #[arg(long)]
+        name: Option<String>,
+        /// Run detached (docker run -d)
+        #[arg(long)]
+        detach: bool,
+        /// Command string split quote-aware into argv (never passed to a shell)
+        #[arg(long)]
+        cmd: Option<String>,
+        /// Command and arguments as argv after `--` (overrides --cmd)
+        #[arg(last = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// List containers (docker ps -a)
+    List,
+    /// Stop a container (docker stop NAME)
+    Stop {
+        /// Container name
+        #[arg(long)]
+        name: String,
     },
 }
 

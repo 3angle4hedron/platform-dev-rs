@@ -12,7 +12,7 @@
 [![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-9aa7b4?style=flat-square)](https://www.rust-lang.org)
 [![skills](https://img.shields.io/badge/skills-4%20platforms-6f42c1?style=flat-square)](#skills)
-[![version](https://img.shields.io/badge/version-0.1.0-informational?style=flat-square)](https://github.com/hunterlaidlawwork/platform-dev-rs/releases/latest)
+[![version](https://img.shields.io/badge/version-0.2.0-informational?style=flat-square)](https://github.com/hunterlaidlawwork/platform-dev-rs/releases/latest)
 
 <img src="docs/img/hero.png" alt="platform-dev doctor, android boot, apple sim list and skill list output on a Linux host" width="760">
 
@@ -23,10 +23,13 @@
 ## What this part is
 
 **What:** Rust CLI (`platform-dev`) and Hermes skill pack for Android, Apple (iOS/macOS), Windows and Linux:
-SDK/tool doctor, AVD list and emulator boot, adb devices/install/logcat/screenshot/shell, NDK
-cross-compile env, Gradle and scrcpy; Xcode/`simctl` with honest macOS-only checks plus SwiftUI/C
-scaffolding; Windows GNU cross-build and Wine runs; a QEMU/KVM VM helper; and one bundled
-`SKILL.md` per platform printed by `skill print`.
+SDK/tool doctor (adb, emulator, qemu, KVM, docker, wine/mingw, Xcode), Android AVD boot with adb
+devices/install/logcat/screenshot/shell, NDK cross-compile env, Gradle and scrcpy; Xcode/`simctl`
+with honest macOS-only checks, SwiftUI/C scaffolding, an honest QEMU/KVM macOS VM orchestrator
+(OVMF + OpenCore, user-supplied Apple image) and osxcross builds; Windows GNU cross-build, Wine
+runs and a full QEMU/KVM Windows VM lifecycle (create with overlay disks, detached run, pidfile,
+QMP screenshot, share, guest-agent exec, graceful stop); Linux QEMU VM helper and Docker distro
+sandboxes; and one bundled `SKILL.md` per platform printed by `skill print`.
 **Why:** Every platform keeps its dev and emulation workflow in one place — a scriptable CLI that shells out to the real tools with fixed argv and four skills that tell an agent the exact commands and pitfalls.
 **Interfaces:** CLI `platform-dev doctor | targets | android ... | apple ... | windows ... | linux ... | skill list|print <platform>`; plugins agent skills `platform-dev-android`, `platform-dev-apple`, `platform-dev-windows`, `platform-dev-linux`
 **Health:** `platform-dev --version && platform-dev doctor && platform-dev skill list`
@@ -83,11 +86,20 @@ turns that into a per-platform yes/no table. Each platform then has its own comm
 - **Apple** — check for Xcode/`xcrun simctl`/codesign, list and boot simulators, screenshot,
   install/launch apps, and scaffold `ios-swiftui`, `macos-swiftui`, `swift-cli` and `c` projects.
   On Linux every simulator command exits 3 with "requires a macOS host with Xcode"; it never
-  fakes a simulator.
+  fakes a simulator. `apple vm` is an honest QEMU/KVM orchestrator for x86_64 macOS: it prepares
+  OVMF + OpenCore + Apple-SMC argv around an Apple image/OpenCore/OSK you supply, never downloads
+  an image, and refuses to boot when a piece is missing. `apple cross` drives osxcross when an
+  Apple SDK and osxcross tree are present.
 - **Windows** — check and add the `x86_64-pc-windows-gnu` rustup target, report the mingw linker,
-  cross-build with cargo, and run `.exe` files under Wine (or a QEMU/KVM VM).
+  cross-build with cargo, run `.exe` files under Wine, and drive a full QEMU/KVM Windows VM
+  lifecycle: `create` (fresh ISO disk or overlay on an existing qcow2, metadata JSON), `run`
+  (q35 + KVM + disk + NIC + USB/audio + QMP, detached with pidfile/log), `list`, `stop` (QMP
+  ACPI powerdown, then SIGTERM/SIGKILL), `screenshot` (QMP `screendump` to PNG), `share`
+  (`-virtfs ... mount_tag=share`), `exec`/`smoke-test` (QMP `guest-exec` when a guest agent is
+  configured; otherwise an honest "not available without guest agent").
 - **Linux** — QEMU/KVM VM helper (`qemu-img create`, `qemu-system-x86_64` with `-enable-kvm` and
-  `-cpu host` when `/dev/kvm` is writable) and a flatpak/AppImage/systemd tool inventory.
+  `-cpu host` when `/dev/kvm` is writable), Docker distro sandboxes (`linux container
+  run|list|stop` with fixed argv), and a flatpak/AppImage/systemd/docker tool inventory.
 - **Skills** — the four `skills/<platform>/SKILL.md` files are compiled into the binary:
   `platform-dev skill print android|apple|windows|linux`.
 
@@ -105,12 +117,21 @@ platform-dev android shot --out /tmp/shot.png --serial emulator-5554
 platform-dev android ndk-env --target aarch64-linux-android --api 26
 platform-dev apple check                     # honest on Linux: requires macOS host with Xcode
 platform-dev apple scaffold ios-swiftui Demo --out ~/src/Demo
+platform-dev apple vm create --name macos --image BaseSystem.img --opencore OpenCore.qcow2
+platform-dev apple vm run --name macos --osk "$PLATFORM_DEV_OSK" --install --dry-run
+platform-dev apple cross --dir . --release --dry-run
 platform-dev windows setup-gnu
 platform-dev windows cross --release
 platform-dev windows run-wine app.exe -- --flag
+platform-dev windows vm create --name win11 --qcow2 ~/vms/tiny11/win11.qcow2 --disk-bus ide
+platform-dev windows vm run --name win11 --headless --port 13389
+platform-dev windows vm screenshot --name win11 --out shot.png
+platform-dev windows vm stop --name win11
 platform-dev linux vm list
 platform-dev linux vm create --name ubuntu --iso ubuntu.iso --disk-gb 32
 platform-dev linux vm run --name ubuntu --iso ubuntu.iso
+platform-dev linux container run --image ubuntu:24.04 -- uname -a
+platform-dev linux container list
 platform-dev skill print android
 ```
 
@@ -137,15 +158,20 @@ It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when 
   boot, and KVM (`/dev/kvm` readable/writable) for x86_64 emulator images.
 - Apple simulator commands need macOS with Xcode; checks, scaffolds and skills work on Linux.
 - Windows cross-builds need the `x86_64-pc-windows-gnu` rustup target and `x86_64-w64-mingw32-gcc`;
-  Wine to run `.exe` files; QEMU/KVM for Windows VMs.
-- Linux VMs need `qemu-img` and `qemu-system-x86_64`; packaging also uses flatpak, appimagetool
-  and systemctl when present.
+  Wine to run `.exe` files; QEMU/KVM (`qemu-system-x86_64`, `qemu-img`, `/dev/kvm` r/w) for
+  `windows vm`. `exec`/`smoke-test` additionally need `qemu-guest-agent` inside the guest and
+  `--guest-agent` on run.
+- macOS VMs need QEMU/KVM, OVMF (`ovmf` package, auto-detected in `/usr/share/OVMF`), an OpenCore
+  qcow2 image, Apple's SMC OSK string and a macOS recovery/installer image you supply; nothing is
+  downloaded. `apple cross` needs an osxcross tree and an Apple SDK you extracted from Xcode.
+- Linux VMs need `qemu-img` and `qemu-system-x86_64`; containers need Docker Engine with a
+  reachable daemon; packaging also uses flatpak, appimagetool and systemctl when present.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `platform-dev doctor [--json]` | Report Android SDK tools, AVDs, Xcode, rustup/mingw/Wine, QEMU/KVM, flatpak and systemctl on this host |
+| `platform-dev doctor [--json]` | Report Android SDK tools, AVDs, Xcode, rustup/mingw/Wine, QEMU/KVM, Docker (CLI + daemon), flatpak and systemctl on this host |
 | `platform-dev targets [--json]` | Per-platform availability for android, apple, windows, linux |
 | `platform-dev skill list [--json]` / `skill print <platform>` | List bundled skills or print one SKILL.md |
 
@@ -174,6 +200,10 @@ It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when 
 | `apple sim screenshot OUT [--udid UDID]` | `xcrun simctl io UDID screenshot OUT` |
 | `apple sim install APP [--udid UDID]` / `launch BUNDLE` / `shutdown [--udid UDID]` | `xcrun simctl install|launch|shutdown` |
 | `apple scaffold ios-swiftui|macos-swiftui|swift-cli|c NAME --out DIR` | Writes a project scaffold on any host; never overwrites existing files |
+| `apple vm create --name N --image FILE [--opencore FILE] [--mem 8G] [--cpus 4] [--disk 64G] [--ovmf-code FILE --ovmf-vars FILE] [--dir DIR] [--dry-run]` | Creates a macOS VM dir, qcow2 disk and metadata in `~/vms/macos/<name>/` (or `--dir`); requires your own Apple image; never downloads anything; copies OVMF vars per VM |
+| `apple vm run --name N [--install] [--headless] --osk STRING [--opencore FILE] [--vm-dir DIR] [--dry-run]` | Builds `qemu-system-x86_64 -machine q35 -accel kvm -cpu Penryn,... -device isa-applesmc,osk=...`, OVMF pflash, OpenCore on ide.0, disk, optional install image, virtio NIC/USB, VNC + QMP; errors honestly when OpenCore/OSK/OVMF/KVM is missing |
+| `apple vm list [--json]` / `stop --name N [--force]` / `screenshot --name N --out FILE` | Metadata + pidfile state; QMP `system_powerdown` then SIGTERM/SIGKILL; QMP `screendump` PNG |
+| `apple cross [--dir DIR] [--release] [--target TRIPLE] [--sdk DIR] [--osxcross DIR] [--dry-run]` | `cargo build --target <triple>` with osxcross clang wrappers (`o64-clang`/`oa64-clang`), `SDKROOT`, `OSXCROSS_ROOT`, `CARGO_TARGET_*_LINKER`; exits 1 with setup steps when osxcross/SDK is missing |
 
 ### Windows
 
@@ -182,6 +212,13 @@ It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when 
 | `windows setup-gnu [--install] [--dry-run] [--json]` | Checks `rustup target list --installed`, `x86_64-w64-mingw32-gcc/ld`, Wine, QEMU; `--install` runs `rustup target add x86_64-pc-windows-gnu` |
 | `windows cross [--dir DIR] [--release] [--dry-run]` | `cargo build --target x86_64-pc-windows-gnu [--release]` |
 | `windows run-wine EXE [--dry-run] [-- ARGS...]` | `wine EXE ARGS...` |
+| `windows vm create --name N --iso FILE\|--qcow2 FILE [--mem 4G] [--cpus 4] [--disk 40G] [--display vnc\|gtk\|none] [--vnc-port 5901] [--disk-bus virtio\|ide] [--dir DIR] [--dry-run]` | `qemu-img create -f qcow2` fresh disk or `-b base -F qcow2` overlay (base untouched); writes `<name>.json` metadata |
+| `windows vm run --name N [--headless] [--port HOSTPORT] [--guest-agent] [--vm-dir DIR] [--dry-run]` | Builds the full qemu argv (q35, KVM/TCG, disk, ISO, e1000e user NIC + RDP hostfwd, xHCI/tablet, HDA audio, virtfs, guest agent, VNC, QMP) and spawns detached with `qemu.pid` + `qemu.log` |
+| `windows vm list [--json]` | Scans `~/vms/*/<name>.json`, reports running state from the pidfile |
+| `windows vm stop --name N [--force]` | QMP `system_powerdown`, wait 20 s, SIGTERM, SIGKILL; `--force` skips to SIGKILL |
+| `windows vm screenshot --name N --out FILE` | QMP `screendump` with `format: png` over `qmp.sock`; verifies PNG magic |
+| `windows vm share --name N --dir DIR` | Saves a share dir and passes `-virtfs local,path=DIR,mount_tag=share,security_model=none`; prints Windows-side SMB/WinFsp notes; restart to apply |
+| `windows vm exec --name N --exe WINPATH [-- args...]` / `smoke-test ...` | QMP `guest-exec` via a configured qemu-guest-agent channel; honest exit 1 "not available without guest agent" otherwise |
 
 ### Linux
 
@@ -190,7 +227,10 @@ It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when 
 | `linux vm list [--json]` | qcow2 disks in `~/.local/share/platform-dev/vms`, libvirt domains, tool inventory |
 | `linux vm create --name NAME --iso FILE [--disk-gb 32] [--mem-mb 4096] [--cpus 2] [--dry-run]` | `qemu-img create -f qcow2 <vm-dir>/<name>.qcow2 NG` |
 | `linux vm run --name NAME [--iso FILE] [--mem-mb N] [--cpus N] [--display gtk|sdl|none] [--dry-run]` | `qemu-system-x86_64 -name ... -m ... -smp ... [-enable-kvm -cpu host] -drive file=...,if=virtio,format=qcow2 [-cdrom ISO -boot d] -nic user,model=virtio-net-pci -display ...` |
-| `linux vm check [--json]` | qemu-system, qemu-img, virsh, flatpak, appimagetool, systemctl, `/dev/kvm` |
+| `linux vm check [--json]` | qemu-system, qemu-img, virsh, docker + daemon, flatpak, appimagetool, systemctl, `/dev/kvm` |
+| `linux container run --image IMAGE [--name N] [--detach] [--cmd "CMD ARGS"] [-- CMD ARGS...]` | `docker run --rm [-d] [--name N] IMAGE [CMD...]` (argv only; `--cmd` is quote-split, never shelled) |
+| `linux container list [--json]` | `docker ps -a` (table, or `{{json .}}` lines wrapped in `{"containers":[...]}`) |
+| `linux container stop --name N` | `docker stop N` |
 
 Exit codes: `0` ok, `1` runtime failure, `2` usage error, `3` not supported on this host (Apple
 simulator commands on Linux).
@@ -200,9 +240,9 @@ simulator commands on Linux).
 | Platform | Develop/build here | Emulate here | Notes |
 |---|---|---|---|
 | Android | Yes (Gradle, cargo-apk, NDK) | Yes (AVD/emulator; KVM for x86_64 images) | Needs Android SDK at `~/Android/Sdk` or `--sdk` |
-| Apple (iOS/macOS) | Scaffold on any host; build only on macOS | Simulator only on macOS with Xcode | Linux exits 3 with the real reason; QEMU cannot legally/practically emulate macOS on non-Apple hardware |
-| Windows | Cross-compile `x86_64-pc-windows-gnu` with mingw | Wine, or QEMU/KVM Windows VM | MSVC-only crates need a Windows host or CI |
-| Linux | Native cargo build | QEMU/KVM VM helper | Uses `/dev/kvm` when readable/writable |
+| Apple (iOS/macOS) | Scaffold on any host; build only on macOS; `apple cross` with osxcross | Simulator only on macOS with Xcode; `apple vm` is an unsupported-on-Linux QEMU orchestrator needing your own Apple image, OpenCore, OSK and OVMF | Linux `sim` exits 3; Apple's licence only allows macOS virtualization on Apple hardware, nothing is downloaded |
+| Windows | Cross-compile `x86_64-pc-windows-gnu` with mingw | Wine, or `windows vm` QEMU/KVM lifecycle (overlay disks, QMP screenshot/stop, share, guest-agent exec) | MSVC-only crates need a Windows host or CI; use `--disk-bus ide` for images without virtio drivers |
+| Linux | Native cargo build | QEMU/KVM VM helper, Docker distro containers (`linux container`) | Uses `/dev/kvm` when readable/writable; Docker daemon must be reachable |
 
 ## Skills
 
@@ -219,7 +259,7 @@ The binary embeds the same files (`include_str!`), and a test asserts `skill pri
 ## Tests
 
 ```sh
-cargo test --locked                                  # 30 unit + 19 integration tests
+cargo test --locked                                  # 47 unit + 22 integration tests
 cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --all -- --check
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --document-private-items
@@ -228,11 +268,18 @@ sh -n install.sh && sh -n examples/demo.sh
 sh examples/demo.sh
 ```
 
-Integration tests in `tests/cli.rs` build fake SDK trees, fake `adb`, `emulator`, `rustup`,
-`mingw-gcc`, `wine`, `scrcpy`, `qemu-img` and `qemu-system-x86_64` stubs in a temp directory and
-drive the built binary through every subcommand — including boot polling, PNG screenshot
-validation, NDK exports, scaffold overwrite refusal, the Linux/macOS truth check, VM create/run and
-`skill print` parity. Nothing touches a real device, emulator or network.
+Unit tests cover every pure argv builder (Windows and macOS QEMU argv, `qemu-img` fresh/overlay
+args, QMP request/response parsing, guest-exec base64 status, container argv, command-line
+splitting), metadata JSON round-trips, pidfile liveness/stale handling, detached spawn + force
+stop against a real `sleep` process, and a fake QMP server over a real Unix socket that exercises
+the capability handshake, event skipping and screendump. Integration tests in `tests/cli.rs` build
+fake SDK trees, fake `adb`, `emulator`, `rustup`, `mingw-gcc`, `wine`, `scrcpy`, `qemu-img`,
+`qemu-system-x86_64`, `docker` and an osxcross tree in temp directories and drive the built binary
+through every subcommand — including boot polling, PNG screenshot validation, NDK exports,
+scaffold overwrite refusal, Windows VM create/overlay/list/run/share/exec-error/stop, macOS VM
+create/list/dry-run/missing-OpenCore, osxcross cross dry-run + missing toolchain, Linux
+containers, doctor/targets truth and `skill print` parity. Nothing touches a real device, emulator,
+VM, container or network.
 
 ## Docs
 
@@ -283,7 +330,22 @@ Built with and on the shoulders of these projects — thank you to their authors
   system images, NDK clang toolchain) and Google; **Gradle** — Gradle Inc. and contributors;
   **cargo-apk** — the rust-mobile project (github.com/rust-mobile/cargo-apk);
   **[scrcpy](https://github.com/Genymobile/scrcpy)** — Romain Vimont (Genymobile) and contributors.
-- **[QEMU](https://www.qemu.org/)** — Fabrice Bellard, the QEMU team and contributors.
+- **[QEMU](https://www.qemu.org/)** — Fabrice Bellard, the QEMU team and contributors; QMP
+  (QEMU Machine Protocol) and `qemu-guest-agent` (`guest-exec`) for screenshots, shutdown and
+  guest commands.
+- **[OpenCore](https://github.com/acidanthera/OpenCorePkg)** — Acidanthera and contributors;
+  macOS bootloader image the `apple vm` orchestrator expects from you.
+- **[docker-osx](https://github.com/sickcodes/docker-osx)** and
+  **[OSX-KVM](https://github.com/kholia/OSX-KVM)** — sickcodes, kholia and contributors; reference
+  argv/OpenCore layout for running x86_64 macOS under QEMU/KVM.
+- **[osxcross](https://github.com/tpoechtrager/osxcross)** — Thomas Pöchtrager and contributors;
+  macOS cross-compilation wrappers used by `apple cross`.
+- **[EDK2 / OVMF](https://github.com/tianocore/edk2)** — TianoCore contributors; UEFI firmware
+  (pflash code/vars) for the macOS VM orchestrator.
+- **[Docker Engine](https://www.docker.com/)** — Docker Inc. and contributors; `linux container`
+  sandboxes (and QEMU's SMB share suggestion relies on **Samba**, the Samba Team and contributors).
+- **[WinFsp](https://github.com/winfsp/winfsp)** — the WinFsp project and contributors; one of the
+  documented Windows-side options for mounting a host share.
 - **[Wine](https://www.winehq.org/)** — the WineHQ project and contributors.
 - **mingw-w64, GNU Binutils, LLVM/Clang** — the mingw-w64 project, the GNU Binutils team and the
   LLVM Project; linkers and cross toolchains used by the Windows GNU target.

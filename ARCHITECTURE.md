@@ -13,10 +13,12 @@ fixed argv through `std::process::Command`, and reports failure with an actionab
 | `src/cli.rs` | clap derive definitions: `Cli`, `Command`, per-platform subcommand enums |
 | `src/tools.rs` | `CliError { code, message }`, exit codes (1 fail, 2 usage, 3 unsupported), `which`, `first_existing`, `run_capture`, `run_inherit`, `run_inherit_in`, `run_text`, `display_path`, `shell_quote`/`format_command`, `kvm_available`, `safe_name`, `serial_args` |
 | `src/android.rs` | `Sdk` resolution, tool lookup (adb, emulator, avdmanager, sdkmanager, NDK, build-tools, system images, scrcpy), AVD list/boot, adb devices/install/logcat/shot/shell, `ndk-env`, Gradle, scrcpy |
-| `src/apple.rs` | Apple tool probe, macOS-only `xcrun simctl` wrappers, honest unsupported errors, SwiftUI/Swift/C scaffolds |
-| `src/windows.rs` | rustup target/mingw/Wine/QEMU probe, `setup-gnu`, cargo cross build, Wine run |
-| `src/linux.rs` | Linux tool probe, VM directory, `qemu-img create`, qemu-system argv builder and run |
-| `src/doctor.rs` | `doctor` report (host + all four platforms), `targets` rows |
+| `src/apple.rs` | Apple tool probe, macOS-only `xcrun simctl` wrappers, honest unsupported errors, SwiftUI/Swift/C scaffolds, `apple vm` macOS QEMU orchestrator (OVMF/OpenCore/OSK/Apple image) and `apple cross` (osxcross) |
+| `src/windows.rs` | rustup target/mingw/Wine/QEMU probe, `setup-gnu`, cargo cross build, Wine run, `windows vm` lifecycle (create/overlay metadata, qemu argv, detached run, list, stop, screenshot, share, guest-agent exec/smoke-test) |
+| `src/linux.rs` | Linux tool probe (incl. docker + daemon), VM directory, `qemu-img create`, qemu-system argv builder and run, `linux container run|list|stop` docker sandboxes |
+| `src/vm.rs` | Shared VM store and lifecycle: `VmMeta` JSON, pidfile liveness, detached spawn, stop escalation, QMP screendump verification, size parsing, guest-exec polling |
+| `src/qmp.rs` | QMP JSON client over `std::os::unix::net::UnixStream`: capabilities handshake, event skipping, request builders, reply/guest-status parsing, base64 decode |
+| `src/doctor.rs` | `doctor` report (host + all four platforms, incl. docker/daemon), `targets` rows |
 | `src/skill.rs` | `include_str!` of `skills/<platform>/SKILL.md`, `skill list`, `skill print` |
 
 ## Tool resolution
@@ -36,9 +38,15 @@ fixed argv through `std::process::Command`, and reports failure with an actionab
 - **Windows**: `rustup` from `PATH`, `rustup target list --installed` parsed for
   `x86_64-pc-windows-gnu`; `x86_64-w64-mingw32-gcc`, `x86_64-w64-mingw32-ld`, `wine`/`wine64`,
   `qemu-system-x86_64` from `PATH`. `ready` means rust target installed **and** mingw gcc present.
-- **Linux**: `qemu-system-x86_64`, `qemu-img`, `virsh`, `flatpak`, `appimagetool`, `systemctl` from
-  `PATH`; KVM available when `/dev/kvm` can be opened read/write. VM disks live in
+- **Linux**: `qemu-system-x86_64`, `qemu-img`, `virsh`, `docker` (+ `docker info --format
+  '{{.ServerVersion}}'` for the daemon), `flatpak`, `appimagetool`, `systemctl` from `PATH`; KVM
+  available when `/dev/kvm` can be opened read/write. Linux VM disks live in
   `$PLATFORM_DEV_VM_DIR` or `~/.local/share/platform-dev/vms`.
+- **VM roots**: Windows VMs in `$PLATFORM_DEV_WINDOWS_VM_DIR` or `~/vms/<name>/` (metadata
+  `<name>.json`); macOS VMs in `$PLATFORM_DEV_MACOS_VM_DIR` or `~/vms/macos/<name>/`. `--dir`
+  (create) / `--vm-dir` (lifecycle) override the directory per VM.
+- **osxcross**: `--osxcross`, `$OSXCROSS_ROOT`, `$OSXCROSS`, `~/osxcross` (must have `bin/` and
+  `SDK/`); SDK from `--sdk` or newest `MacOSX*.sdk`.
 
 `which` checks that the candidate is a file with an execute bit on Unix. `first_existing` checks
 explicit SDK paths first so a project-local SDK beats a distro binary.
@@ -55,6 +63,25 @@ argv ──clap──▶ Cli ──run()──▶ module command ──Command::
 - `android boot` spawns the emulator detached from our stdio, then polls
   `adb -s emulator-<port> shell getprop sys.boot_completed` every 250 ms until `1`, timeout, or an
   early non-zero emulator exit (the emulator is killed on timeout).
+- `windows vm` / `apple vm` store one directory per VM with `<name>.json` metadata, qcow2 disk,
+  `qemu.pid`, `qemu.log`, `qmp.sock` (and `qga.sock` for the guest agent). `run` spawns QEMU in
+  its own process group with stdio redirected to the log, writes the pidfile, and fails with the
+  log tail if QEMU exits within 400 ms. `list` scans one level of the VM root for metadata and
+  checks pid liveness (Linux reads `/proc/<pid>/stat` so zombies count as dead). `stop` talks QMP
+  `system_powerdown`, waits, then `kill -TERM`/`-KILL` as argv. `screenshot` connects to
+  `qmp.sock`, sends `qmp_capabilities` + `screendump` (`format: png`), reads the file and checks
+  the PNG magic. `exec`/`smoke-test` send `guest-exec`/`guest-exec-status` through QMP and decode
+  base64 output; without a guest agent they return exit 1 with an honest message.
+- `apple vm create` never downloads: `--image` (Apple recovery/installer), `--opencore` (qcow2) and
+  the OSK (`--osk`/`$PLATFORM_DEV_OSK`) are user-supplied; OVMF is auto-detected in `/usr/share/OVMF`
+  and the vars template is copied per VM so pflash writes stay local. `run` refuses when any of
+  OpenCore/OSK/OVMF/KVM is missing; `--dry-run` prints the full argv (Penryn + `isa-applesmc` +
+  pflash + OpenCore on ide.0 + virtio disk + optional install drive + VNC + QMP).
+- `apple cross` resolves osxcross (`--osxcross`, `$OSXCROSS_ROOT`, `$OSXCROSS`, `~/osxcross`) and
+  the SDK, then runs `cargo build --target TRIPLE` with `CC_*`/`CXX_*`/linker/`SDKROOT` env from
+  the wrappers (`o64-clang`/`oa64-clang`); missing toolchain exits 1 with setup steps.
+- `linux container` forwards argv to `docker run --rm ...`, `docker ps -a` and `docker stop`;
+  `--cmd` is split quote-aware in Rust and never passed to a shell.
 - `android shot` attaches `adb exec-out screencap -p` stdout directly to a file (binary safe), checks
   the 8-byte PNG signature and removes the file on failure.
 - `android ndk-env` maps a Rust target triple to the NDK clang wrapper prefix and API suffix,

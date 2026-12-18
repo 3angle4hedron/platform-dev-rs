@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.2.0
+
+Emulators and VMs are now orchestrated in Rust (argv-only `Command` calls, no shell interpolation).
+
+- **Windows VM lifecycle** (`windows vm create|run|list|stop|screenshot|share|exec|smoke-test`):
+  `create` builds a fresh qcow2 from `--iso` or a qcow2 overlay on `--qcow2` (base untouched) and
+  writes `<name>.json` metadata in `~/vms/<name>/` (`PLATFORM_DEV_WINDOWS_VM_DIR` / `--dir`
+  override). `run` builds the QEMU argv (`-machine q35 -accel kvm -cpu host`, virtio or ide disk,
+  e1000e user NIC with optional RDP `hostfwd`, xHCI/tablet, HDA audio, optional `-virtfs` share,
+  optional virtio-serial guest-agent channel, VNC and QMP socket) and spawns detached with pidfile
+  and log. `screenshot` talks QMP over a Unix socket (`qmp_capabilities`, `screendump` PNG,
+  magic-checked). `stop` sends QMP `system_powerdown`, then SIGTERM, then SIGKILL (`--force`).
+  `share` stores a host dir for `-virtfs ... mount_tag=share` and documents the Windows side (no
+  inbox 9p client; use QEMU SMB, WinFsp/VirtIO-FS or a FAT/ISO disk). `exec`/`smoke-test` use QMP
+  `guest-exec`/`guest-exec-status` with base64 output decoding when a guest agent is configured,
+  and fail honestly with "not available without guest agent" otherwise.
+- **QMP client** (`src/qmp.rs`): newline JSON over `std::os::unix::net::UnixStream`; capability
+  handshake, event skipping, error mapping, screendump, powerdown, guest-exec; pure request
+  builders and response/status parsers.
+- **macOS VM orchestrator** (`apple vm create|run|list|stop|screenshot`): honest QEMU/KVM
+  orchestrator for x86_64 macOS — `-machine q35 -accel kvm -cpu Penryn,...`, `isa-applesmc` OSK,
+  OVMF pflash (auto-detected in `/usr/share/OVMF`, per-VM vars copy), OpenCore on ide.0, target
+  disk, optional install image, virtio NIC/USB, VNC + QMP. Never downloads Apple images or
+  OpenCore; requires a user-supplied Apple image, OpenCore, OSK and KVM and errors honestly when
+  any is missing; prints Apple's licence note. Same QMP screenshot/stop lifecycle.
+- **macOS cross build** (`apple cross`): drives `cargo build --target x86_64-apple-darwin |
+  aarch64-apple-darwin` with osxcross wrappers (`o64-clang`/`oa64-clang`), `SDKROOT`,
+  `OSXCROSS_ROOT`, `CARGO_TARGET_*_LINKER`; exits 1 with setup steps when osxcross or the Apple
+  SDK is missing.
+- **Linux containers** (`linux container run|list|stop`): `docker run --rm [-d] [--name N]
+  IMAGE [CMD...]`, `docker ps -a`, `docker stop`; `--cmd "STRING"` is split quote-aware into argv
+  and never passed to a shell.
+- **Doctor**: reports docker CLI + daemon version (and missing/unreachable notes) alongside
+  qemu-system/qemu-img, KVM, adb/emulator and the other platform tools; `linux vm check` includes
+  `docker` and `docker_server`.
+- **Skills**: all four `skills/*/SKILL.md` updated with the new commands and version 0.2.0.
+- **Tests**: 47 unit + 22 integration tests (QMP over a fake Unix socket server, detached
+  spawn/stop, VM metadata/overlay/argv, Windows VM lifecycle with fake qemu, macOS VM +
+  osxcross, Linux containers, doctor/targets). Gates: fmt, clippy `-D warnings`, test, rustdoc
+  `-D warnings`, release build.
+
 ## 0.1.0
 
 First release.

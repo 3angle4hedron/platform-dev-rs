@@ -1,7 +1,7 @@
 ---
 name: platform-dev-android
 description: Develop, build and emulate Android apps with adb, AVDs, NDK, Gradle and scrcpy.
-version: 0.1.0
+version: 0.2.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos]
@@ -79,6 +79,20 @@ Export `ANDROID_HOME` and `ANDROID_NDK_ROOT` in the same shell as any build tool
 
 4. **Interactive mirroring** (needs a graphical session): `platform-dev android scrcpy --serial emulator-5554`
    or plain `scrcpy -s emulator-5554`. On a headless server use `android shot`.
+
+## Host tools and companion sandboxes
+
+- `platform-dev doctor [--json]` reports adb, emulator, avdmanager, sdkmanager, NDK, build-tools,
+  platforms, system images, AVDs and scrcpy together with qemu-system/qemu-img, KVM (`/dev/kvm`),
+  Docker (binary + daemon version), Wine/mingw and Apple/Xcode availability. `targets` condenses
+  that into a per-platform yes/no table.
+- For a disposable Linux toolchain/CI sandbox next to the emulator:
+  `platform-dev linux container run --image ubuntu:24.04 -- uname -a` (Docker, fixed argv;
+  `--cmd "cmd arg"` is quote-split, never shelled). `list`/`stop --name` manage containers.
+- If you need a Windows companion target, `platform-dev windows vm run --name win11 --headless`
+  drives a QEMU/KVM Windows VM (`create`, `list`, `screenshot`, `stop`, `share`, `exec`); on the
+  same host `platform-dev apple vm` orchestrates a macOS QEMU VM only when you supply Apple's
+  image, OpenCore and OSK (nothing is downloaded).
 
 ## Building
 

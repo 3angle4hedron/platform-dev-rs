@@ -1,7 +1,7 @@
 ---
 name: platform-dev-linux
-description: Build native Linux apps, run QEMU/KVM VMs, and ship Flatpak, AppImage and systemd units.
-version: 0.1.0
+description: Build native Linux apps, run QEMU/KVM VMs and Docker sandboxes, ship Flatpak/AppImage/systemd.
+version: 0.2.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [linux]
@@ -23,9 +23,35 @@ run services with systemd user units.
 
 ```sh
 platform-dev doctor                       # android, apple, windows, linux tool status on this host
-platform-dev linux vm check --json        # qemu-system, qemu-img, virsh, flatpak, appimagetool, systemctl, kvm
+platform-dev linux vm check --json        # qemu-system, qemu-img, virsh, docker + daemon, flatpak, appimagetool, systemctl, kvm
 platform-dev targets --json
 ```
+
+`doctor` reports adb/emulator, qemu-system/qemu-img, `/dev/kvm`, docker plus its daemon version,
+and the other platform tools honestly (missing tools are listed with install hints, never assumed).
+
+## Docker distro sandbox
+
+`platform-dev linux container` drives Docker with fixed argv (`docker run --rm ...`, no shell):
+
+```sh
+platform-dev linux container run --image ubuntu:24.04 -- uname -a
+platform-dev linux container run --image python:3.12 --cmd "python -V"
+platform-dev linux container run --image alpine:3.20 --detach --name sandbox -- sleep 300
+platform-dev linux container list [--json]       # docker ps -a
+platform-dev linux container stop --name sandbox # docker stop sandbox
+```
+
+- `-- CMD ARG...` is passed to Docker as argv. `--cmd "STRING"` is split quote-aware into argv
+  (single/double quotes) and never goes through a shell.
+- Images must not start with `-` (option injection guard); container names follow the same safe
+  name rule as VMs.
+- Containers have no display, so screenshots are not applicable; use `docker run --rm IMAGE CMD`
+  output, logs, or a headless display server inside the container.
+- The daemon must be reachable (user in the `docker` group or rootless Docker); `linux vm check`
+  and `doctor` show `docker-server not reachable` when it is not.
+- For a full Windows guest use `platform-dev windows vm` (QMP screenshot/stop, overlay disks,
+  guest-agent exec); for macOS use `platform-dev apple vm` (needs your own Apple image/OpenCore).
 
 ## Native build and run
 
@@ -127,7 +153,9 @@ loginctl enable-linger "$USER"     # keep user units running without an active l
 ```sh
 platform-dev linux vm check --json
 platform-dev linux vm list --json
+platform-dev linux container list
 ls -l /dev/kvm
+docker info --format '{{.ServerVersion}}'
 flatpak --version && flatpak-builder --version
 systemctl --user status
 ```

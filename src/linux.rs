@@ -1,6 +1,6 @@
 //! Linux: QEMU/KVM VM helper (`qemu-img create`, `qemu-system-x86_64` with `-enable-kvm` when
-//! `/dev/kvm` is usable), libvirt domain listing and the build/packaging tool inventory
-//! (flatpak, appimagetool, systemctl).
+//! `/dev/kvm` is usable), Docker distro sandboxes (`linux container run|list|stop`), libvirt
+//! domain listing and the build/packaging tool inventory (flatpak, appimagetool, systemctl).
 
 use std::env;
 use std::fs;
@@ -27,6 +27,8 @@ pub struct LinuxInfo {
     pub qemu_system: Option<String>,
     pub qemu_img: Option<String>,
     pub virsh: Option<String>,
+    pub docker: Option<String>,
+    pub docker_server: Option<String>,
     pub flatpak: Option<String>,
     pub appimagetool: Option<String>,
     pub systemctl: Option<String>,
@@ -39,6 +41,11 @@ pub fn probe() -> LinuxInfo {
     let qemu_system = tools::which("qemu-system-x86_64");
     let qemu_img = tools::which("qemu-img");
     let virsh = tools::which("virsh");
+    let docker = tools::which("docker");
+    let docker_server = docker
+        .as_ref()
+        .and_then(|d| tools::run_text(d, &["info", "--format", "{{.ServerVersion}}"]))
+        .filter(|s| !s.is_empty());
     let flatpak = tools::which("flatpak");
     let appimagetool = tools::which("appimagetool");
     let systemctl = tools::which("systemctl");
@@ -53,6 +60,14 @@ pub fn probe() -> LinuxInfo {
     if qemu_system.is_none() {
         notes.push("qemu-system-x86_64 not found: sudo apt install qemu-system-x86".to_string());
     }
+    if docker.is_none() {
+        notes.push("docker not found: install Docker Engine to run linux container sandboxes".to_string());
+    } else if docker_server.is_none() {
+        notes.push(
+            "docker CLI found but the daemon is not reachable: start Docker or add your user to the docker group"
+                .to_string(),
+        );
+    }
     if appimagetool.is_none() {
         notes.push(
             "appimagetool not found: download the AppImageKit appimagetool release or use flatpak-builder".to_string(),
@@ -63,6 +78,8 @@ pub fn probe() -> LinuxInfo {
         qemu_system: qemu_system.map(|p| tools::display_path(&p)),
         qemu_img: qemu_img.map(|p| tools::display_path(&p)),
         virsh: virsh.map(|p| tools::display_path(&p)),
+        docker: docker.map(|p| tools::display_path(&p)),
+        docker_server,
         flatpak: flatpak.map(|p| tools::display_path(&p)),
         appimagetool: appimagetool.map(|p| tools::display_path(&p)),
         systemctl: systemctl.map(|p| tools::display_path(&p)),
@@ -78,6 +95,7 @@ fn print_tools(info: &LinuxInfo) {
         ("qemu-system-x86_64", &info.qemu_system),
         ("qemu-img", &info.qemu_img),
         ("virsh", &info.virsh),
+        ("docker", &info.docker),
         ("flatpak", &info.flatpak),
         ("appimagetool", &info.appimagetool),
         ("systemctl", &info.systemctl),
@@ -86,6 +104,10 @@ fn print_tools(info: &LinuxInfo) {
             Some(v) => println!("  {label:<19} {v}"),
             None => println!("  {label:<19} missing"),
         }
+    }
+    match &info.docker_server {
+        Some(v) => println!("  {:<19} {v}", "docker daemon"),
+        None => println!("  {:<19} {}", "docker daemon", if info.docker.is_some() { "not reachable" } else { "n/a" }),
     }
     for note in &info.notes {
         println!("note: {note}");
@@ -320,6 +342,148 @@ pub fn cmd_vm_check(json: bool) -> Result<(), CliError> {
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Docker distro sandbox: `platform-dev linux container run|list|stop`
+// ---------------------------------------------------------------------------------------------
+
+/// Options for `linux container run`.
+#[derive(Debug, Clone)]
+pub struct ContainerRunOpts {
+    pub image: String,
+    pub name: Option<String>,
+    pub command: Vec<String>,
+    pub detach: bool,
+}
+
+/// Build `docker run` argv. Pure so tests lock down the flag order.
+pub fn container_run_args(opts: &ContainerRunOpts) -> Vec<String> {
+    let mut a: Vec<String> = vec!["run".into(), "--rm".into()];
+    if opts.detach {
+        a.push("-d".into());
+    }
+    if let Some(name) = &opts.name {
+        a.extend(["--name".into(), name.clone()]);
+    }
+    a.push(opts.image.clone());
+    a.extend(opts.command.iter().cloned());
+    a
+}
+
+/// Split a command string into argv tokens with quote awareness (single/double quotes).
+/// The result is passed straight to `docker run` as argv — never to a shell.
+pub fn split_command_line(input: &str) -> Result<Vec<String>, CliError> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    for c in input.chars() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                } else {
+                    cur.push(c);
+                }
+            }
+            None => match c {
+                '\'' | '"' => {
+                    quote = Some(c);
+                    started = true;
+                }
+                c if c.is_whitespace() => {
+                    if started || !cur.is_empty() {
+                        out.push(std::mem::take(&mut cur));
+                        started = false;
+                    }
+                }
+                _ => {
+                    cur.push(c);
+                    started = true;
+                }
+            },
+        }
+    }
+    if quote.is_some() {
+        return Err(CliError::usage("unterminated quote in --cmd"));
+    }
+    if started || !cur.is_empty() {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+fn docker() -> Result<PathBuf, CliError> {
+    tools::which("docker").ok_or_else(|| {
+        CliError::failed(
+            "docker not found: install Docker Engine (https://docs.docker.com/engine/install/) to run distro containers",
+        )
+    })
+}
+
+/// `platform-dev linux container run --image IMAGE [--name N] [--detach] [-- CMD...]`
+pub fn cmd_container_run(opts: &ContainerRunOpts) -> Result<(), CliError> {
+    if opts.image.is_empty() || opts.image.starts_with('-') {
+        return Err(CliError::usage(format!("invalid image '{}': pass an image name like ubuntu:24.04", opts.image)));
+    }
+    if let Some(name) = &opts.name {
+        if !tools::safe_name(name) {
+            return Err(CliError::usage(format!("invalid container name '{name}'")));
+        }
+    }
+    let docker = docker()?;
+    let args = container_run_args(opts);
+    let status = tools::run_inherit(&docker, &args)?;
+    if !status.success() {
+        return Err(CliError::failed(format!("docker run exited with {status}")));
+    }
+    Ok(())
+}
+
+/// `platform-dev linux container list [--json]`
+pub fn cmd_container_list(json: bool) -> Result<(), CliError> {
+    let docker = docker()?;
+    if json {
+        let out = tools::run_capture(&docker, &["ps", "-a", "--format", "{{json .}}"])?;
+        if !out.status.success() {
+            return Err(CliError::failed(format!("docker ps failed: {}", String::from_utf8_lossy(&out.stderr).trim())));
+        }
+        let containers: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .collect();
+        let v = serde_json::json!({"containers": containers});
+        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+        return Ok(());
+    }
+    let status = tools::run_inherit(
+        &docker,
+        &[
+            "ps".to_string(),
+            "-a".to_string(),
+            "--format".to_string(),
+            "table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}".to_string(),
+        ],
+    )?;
+    if !status.success() {
+        return Err(CliError::failed(format!("docker ps exited with {status}")));
+    }
+    Ok(())
+}
+
+/// `platform-dev linux container stop --name N`
+pub fn cmd_container_stop(name: &str) -> Result<(), CliError> {
+    if !tools::safe_name(name) {
+        return Err(CliError::usage(format!("invalid container name '{name}'")));
+    }
+    let docker = docker()?;
+    let status = tools::run_inherit(&docker, &["stop".to_string(), name.to_string()])?;
+    if !status.success() {
+        return Err(CliError::failed(format!("docker stop {name} exited with {status}")));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,5 +531,27 @@ mod tests {
         assert_eq!(vms[0].size_bytes, 2);
         assert_eq!(vms[1].name, "b");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn container_run_argv() {
+        let opts = ContainerRunOpts {
+            image: "ubuntu:24.04".into(),
+            name: Some("sandbox".into()),
+            command: vec!["uname".into(), "-a".into()],
+            detach: false,
+        };
+        assert_eq!(container_run_args(&opts), vec!["run", "--rm", "--name", "sandbox", "ubuntu:24.04", "uname", "-a"]);
+        let opts = ContainerRunOpts { image: "debian:12".into(), name: None, command: vec![], detach: true };
+        assert_eq!(container_run_args(&opts), vec!["run", "--rm", "-d", "debian:12"]);
+    }
+
+    #[test]
+    fn split_command_line_is_quote_aware() {
+        assert_eq!(split_command_line("uname -a").unwrap(), vec!["uname", "-a"]);
+        assert_eq!(split_command_line("sh -c 'echo hi there' x").unwrap(), vec!["sh", "-c", "echo hi there", "x"]);
+        assert_eq!(split_command_line("  echo  \"a b\"  ").unwrap(), vec!["echo", "a b"]);
+        assert_eq!(split_command_line("").unwrap(), Vec::<String>::new());
+        assert_eq!(split_command_line("echo 'unterminated").unwrap_err().code, tools::EXIT_USAGE);
     }
 }

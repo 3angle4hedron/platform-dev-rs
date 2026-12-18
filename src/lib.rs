@@ -11,11 +11,16 @@ pub mod apple;
 pub mod cli;
 pub mod doctor;
 pub mod linux;
+pub mod qmp;
 pub mod skill;
 pub mod tools;
+pub mod vm;
 pub mod windows;
 
-use cli::{AndroidCmd, AppleCmd, AppleSimCmd, Cli, Command, LinuxCmd, LinuxVmCmd, SkillCmd, WindowsCmd};
+use cli::{
+    AndroidCmd, AppleCmd, AppleSimCmd, AppleVmCmd, Cli, Command, LinuxCmd, LinuxContainerCmd, LinuxVmCmd, SkillCmd,
+    WindowsCmd, WindowsVmCmd,
+};
 use tools::CliError;
 
 /// Crate version, printed by `platform-dev --version`.
@@ -54,6 +59,41 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Apple { cmd } => match cmd {
             AppleCmd::Check => apple::cmd_check(json),
             AppleCmd::Scaffold { kind, name, out } => apple::cmd_scaffold(&kind, &name, &out),
+            AppleCmd::Cross { dir, release, target, sdk, osxcross, dry_run } => {
+                apple::cmd_cross(&apple::AppleCrossOpts { dir, release, target, sdk, osxcross, dry_run })
+            }
+            AppleCmd::Vm { cmd } => match cmd {
+                AppleVmCmd::Create { name, image, opencore, ovmf_code, ovmf_vars, mem, cpus, disk, dir, dry_run } => {
+                    apple::cmd_vm_create(&apple::AppleVmCreateOpts {
+                        name,
+                        image,
+                        opencore,
+                        ovmf_code,
+                        ovmf_vars,
+                        mem,
+                        cpus,
+                        disk,
+                        dir,
+                        dry_run,
+                    })
+                }
+                AppleVmCmd::Run { name, install, headless, osk, opencore, vm_dir, dry_run } => {
+                    apple::cmd_vm_run(&apple::AppleVmRunOpts {
+                        name,
+                        install,
+                        headless,
+                        osk,
+                        opencore,
+                        dir: vm_dir,
+                        dry_run,
+                    })
+                }
+                AppleVmCmd::List => apple::cmd_vm_list(json),
+                AppleVmCmd::Stop { name, force, vm_dir } => apple::cmd_vm_stop(&name, force, vm_dir.as_deref()),
+                AppleVmCmd::Screenshot { name, out, vm_dir } => {
+                    apple::cmd_vm_screenshot(&name, &out, vm_dir.as_deref())
+                }
+            },
             AppleCmd::Sim { cmd } => match cmd {
                 AppleSimCmd::List { available } => apple::cmd_sim_list(available, json),
                 AppleSimCmd::Boot { udid, wait, open } => apple::cmd_sim_boot(&udid, wait, open),
@@ -67,6 +107,48 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
             WindowsCmd::SetupGnu { install, dry_run } => windows::cmd_setup_gnu(install, dry_run, json),
             WindowsCmd::Cross { dir, release, dry_run } => windows::cmd_cross(dir.as_deref(), release, dry_run),
             WindowsCmd::RunWine { exe, args, dry_run } => windows::cmd_run_wine(&exe, &args, dry_run),
+            WindowsCmd::Vm { cmd } => match cmd {
+                WindowsVmCmd::Create {
+                    name,
+                    iso,
+                    qcow2,
+                    mem,
+                    cpus,
+                    disk,
+                    display,
+                    vnc_port,
+                    disk_bus,
+                    dir,
+                    dry_run,
+                } => windows::cmd_vm_create(&windows::VmCreateOpts {
+                    name,
+                    iso,
+                    qcow2,
+                    mem,
+                    cpus,
+                    disk,
+                    display,
+                    vnc_port,
+                    disk_bus,
+                    dir,
+                    dry_run,
+                }),
+                WindowsVmCmd::Run { name, headless, port, guest_agent, vm_dir, dry_run } => {
+                    windows::cmd_vm_run(&windows::VmRunOpts { name, headless, port, guest_agent, dir: vm_dir, dry_run })
+                }
+                WindowsVmCmd::List => windows::cmd_vm_list(json),
+                WindowsVmCmd::Stop { name, force, vm_dir } => windows::cmd_vm_stop(&name, force, vm_dir.as_deref()),
+                WindowsVmCmd::Screenshot { name, out, vm_dir } => {
+                    windows::cmd_vm_screenshot(&name, &out, vm_dir.as_deref())
+                }
+                WindowsVmCmd::Share { name, dir, vm_dir } => windows::cmd_vm_share(&name, &dir, vm_dir.as_deref()),
+                WindowsVmCmd::Exec { name, exe, args, timeout, vm_dir } => {
+                    windows::cmd_vm_exec(&name, &exe, &args, timeout, vm_dir.as_deref())
+                }
+                WindowsVmCmd::SmokeTest { name, exe, args, timeout, vm_dir } => {
+                    windows::cmd_vm_smoke_test(&name, &exe, &args, timeout, vm_dir.as_deref())
+                }
+            },
         },
         Command::Linux { cmd } => match cmd {
             LinuxCmd::Vm { cmd } => match cmd {
@@ -78,6 +160,20 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
                     linux::cmd_vm_run(&linux::RunOpts { name, iso, mem_mb, cpus, display, dry_run })
                 }
                 LinuxVmCmd::Check => linux::cmd_vm_check(json),
+            },
+            LinuxCmd::Container { cmd } => match cmd {
+                LinuxContainerCmd::Run { image, name, detach, cmd, args } => {
+                    let command = if !args.is_empty() {
+                        args
+                    } else if let Some(line) = cmd {
+                        linux::split_command_line(&line)?
+                    } else {
+                        Vec::new()
+                    };
+                    linux::cmd_container_run(&linux::ContainerRunOpts { image, name, command, detach })
+                }
+                LinuxContainerCmd::List => linux::cmd_container_list(json),
+                LinuxContainerCmd::Stop { name } => linux::cmd_container_stop(&name),
             },
         },
         Command::Skill { cmd } => match cmd {
@@ -99,8 +195,21 @@ mod tests {
             vec!["platform-dev", "targets"],
             vec!["platform-dev", "android", "list-avds"],
             vec!["platform-dev", "apple", "sim", "list"],
+            vec!["platform-dev", "apple", "vm", "list"],
+            vec!["platform-dev", "apple", "cross", "--dry-run"],
             vec!["platform-dev", "windows", "setup-gnu"],
+            vec!["platform-dev", "windows", "vm", "list"],
+            vec!["platform-dev", "windows", "vm", "create", "--name", "w", "--iso", "/x.iso"],
+            vec!["platform-dev", "windows", "vm", "run", "--name", "w", "--headless", "--port", "3389"],
+            vec!["platform-dev", "windows", "vm", "stop", "--name", "w", "--force"],
+            vec!["platform-dev", "windows", "vm", "screenshot", "--name", "w", "--out", "/tmp/a.png"],
+            vec!["platform-dev", "windows", "vm", "share", "--name", "w", "--dir", "/tmp"],
+            vec!["platform-dev", "windows", "vm", "exec", "--name", "w", "--exe", "C:\\a.exe", "--", "-v"],
+            vec!["platform-dev", "windows", "vm", "smoke-test", "--name", "w", "--exe", "C:\\a.exe"],
             vec!["platform-dev", "linux", "vm", "list"],
+            vec!["platform-dev", "linux", "container", "run", "--image", "ubuntu:24.04", "--", "uname", "-a"],
+            vec!["platform-dev", "linux", "container", "list"],
+            vec!["platform-dev", "linux", "container", "stop", "--name", "c"],
             vec!["platform-dev", "skill", "print", "android"],
         ] {
             assert!(Cli::try_parse_from(&argv).is_ok(), "failed to parse {argv:?}");

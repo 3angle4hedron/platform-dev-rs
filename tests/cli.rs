@@ -135,6 +135,41 @@ exit 0
 "#;
 const FAKE_QEMU_SYSTEM: &str = "#!/bin/sh\nprintf 'qemu-system %s\\n' \"$*\" >> \"${FAKE_LOG:-/dev/null}\"\nexit 0\n";
 
+/// Fake qemu-img that creates only the target disk (skips the `-b` backing operand).
+const FAKE_QEMU_IMG_VM: &str = r#"#!/bin/sh
+printf 'qemu-img %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+prev=""
+for a in "$@"; do
+  if [ "$prev" != "-b" ] && [ "$prev" != "-F" ]; then
+    case "$a" in
+      *.qcow2) : > "$a" ;;
+    esac
+  fi
+  prev="$a"
+done
+exit 0
+"#;
+
+/// Fake qemu-system-x86_64 that logs its argv and stays alive until killed (stand-in VM).
+const FAKE_QEMU_SYSTEM_VM: &str = r#"#!/bin/sh
+printf 'qemu-system %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+exec sleep 30
+"#;
+
+/// Fake docker CLI for container tests.
+const FAKE_DOCKER: &str = r#"#!/bin/sh
+printf 'docker %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+case "$1" in
+  info) echo "29.1.3" ;;
+  ps)
+    case "$*" in
+      *json*) echo '{"ID":"abc123","Names":"sandbox","Image":"ubuntu:24.04","Status":"Up 1 minute"}' ;;
+    esac
+    ;;
+esac
+exit 0
+"#;
+
 /// Fake Android SDK with adb, emulator, cmdline-tools, build-tools, platforms, system-images
 /// and an NDK tree with the aarch64 clang wrapper for API 26.
 fn fake_sdk(tag: &str) -> PathBuf {
@@ -219,7 +254,7 @@ fn doctor_json_reports_host_and_platforms() {
 
     let human = run(&["doctor"], &[("PLATFORM_DEV_ANDROID_SDK", sdk.to_str().unwrap()), ("PATH", &path)]);
     assert_eq!(human.code, 0);
-    assert!(human.stdout.contains("platform-dev 0.1.0"));
+    assert!(human.stdout.contains(&format!("platform-dev {}", env!("CARGO_PKG_VERSION"))));
     assert!(human.stdout.contains("Android"));
     assert!(human.stdout.contains("pixel-test"));
     assert!(human.stdout.contains("Windows"));
@@ -803,6 +838,388 @@ fn linux_vm_flow() {
     assert_eq!(human.code, 0);
     assert!(human.stdout.contains("vm dir:"), "stdout:\n{}", human.stdout);
     assert!(human.stdout.contains("testvm"), "stdout:\n{}", human.stdout);
+}
+
+#[test]
+fn windows_vm_lifecycle() {
+    let fb = fakebin("winvm");
+    write_script(&fb.join("qemu-img"), FAKE_QEMU_IMG_VM);
+    write_script(&fb.join("qemu-system-x86_64"), FAKE_QEMU_SYSTEM_VM);
+    let path = path_with(&fb);
+    let base = tmpdir("winvm");
+    let root = base.join("vms");
+    let base_img = base.join("base.qcow2");
+    fs::write(&base_img, b"baseqcow").unwrap();
+    let iso = base.join("win.iso");
+    fs::write(&iso, b"iso").unwrap();
+    let share = base.join("share");
+    fs::create_dir_all(&share).unwrap();
+    let log = base.join("fake.log");
+    let root_s = root.to_str().unwrap().to_string();
+    let log_s = log.to_str().unwrap().to_string();
+    let envs =
+        [("PATH", path.as_str()), ("PLATFORM_DEV_WINDOWS_VM_DIR", root_s.as_str()), ("FAKE_LOG", log_s.as_str())];
+
+    // dry-run creates nothing
+    let dry =
+        run(&["windows", "vm", "create", "--name", "dry", "--qcow2", base_img.to_str().unwrap(), "--dry-run"], &envs);
+    assert_eq!(dry.code, 0, "stderr: {}", dry.stderr);
+    assert!(dry.stdout.contains("-b "), "stdout:\n{}", dry.stdout);
+    assert!(!root.join("dry").exists());
+
+    // overlay on an existing qcow2: base untouched, metadata written
+    let create = run(
+        &[
+            "windows",
+            "vm",
+            "create",
+            "--name",
+            "win",
+            "--qcow2",
+            base_img.to_str().unwrap(),
+            "--mem",
+            "4G",
+            "--cpus",
+            "4",
+            "--disk",
+            "40G",
+            "--disk-bus",
+            "ide",
+            "--vnc-port",
+            "5905",
+        ],
+        &envs,
+    );
+    assert_eq!(create.code, 0, "stderr: {}\nstdout: {}", create.stderr, create.stdout);
+    assert!(create.stdout.contains("overlay"), "stdout:\n{}", create.stdout);
+    assert_eq!(fs::read(&base_img).unwrap(), b"baseqcow", "base image must stay untouched");
+    assert!(root.join("win/win.qcow2").is_file());
+    let meta: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("win/win.json")).unwrap()).unwrap();
+    assert_eq!(meta["name"], "win");
+    assert_eq!(meta["kind"], "windows");
+    assert_eq!(meta["base"], fs::canonicalize(&base_img).unwrap().to_str().unwrap());
+    assert_eq!(meta["mem_mb"], 4096);
+    assert_eq!(meta["cpus"], 4);
+    assert_eq!(meta["disk_gb"], 40);
+    assert_eq!(meta["disk_bus"], "ide");
+    assert_eq!(meta["vnc_port"], 5905);
+    assert_eq!(meta["display"], "vnc");
+    assert!(log_text(&log).contains("qemu-img create -f qcow2 -b"), "log:\n{}", log_text(&log));
+
+    let again = run(&["windows", "vm", "create", "--name", "win", "--qcow2", base_img.to_str().unwrap()], &envs);
+    assert_eq!(again.code, 1);
+    assert!(again.stderr.contains("refusing to overwrite"), "stderr: {}", again.stderr);
+
+    let both = run(
+        &[
+            "windows",
+            "vm",
+            "create",
+            "--name",
+            "both",
+            "--iso",
+            iso.to_str().unwrap(),
+            "--qcow2",
+            base_img.to_str().unwrap(),
+        ],
+        &envs,
+    );
+    assert_eq!(both.code, 2);
+
+    let create_iso =
+        run(&["windows", "vm", "create", "--name", "iso-vm", "--iso", iso.to_str().unwrap(), "--disk", "20G"], &envs);
+    assert_eq!(create_iso.code, 0, "stderr: {}", create_iso.stderr);
+    let iso_meta: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("iso-vm/iso-vm.json")).unwrap()).unwrap();
+    assert_eq!(iso_meta["iso"], iso.to_str().unwrap());
+    assert_eq!(iso_meta["disk_bus"], "virtio");
+
+    let list = run(&["windows", "vm", "list", "--json"], &envs);
+    assert_eq!(list.code, 0, "stderr: {}", list.stderr);
+    let v = parse_json(&list);
+    assert_eq!(v["vms"].as_array().unwrap().len(), 2);
+    assert_eq!(v["vms"][0]["name"], "iso-vm");
+    assert_eq!(v["vms"][1]["name"], "win");
+    assert_eq!(v["vms"][1]["running"], false);
+    assert!(v["vms"][1]["pid"].is_null());
+
+    let run_dry = run(&["windows", "vm", "run", "--name", "win", "--headless", "--port", "13389", "--dry-run"], &envs);
+    assert_eq!(run_dry.code, 0, "stderr: {}", run_dry.stderr);
+    for want in [
+        "-machine q35",
+        "-accel ",
+        "-drive file=",
+        "if=none,id=disk0,format=qcow2",
+        "-device ide-hd,drive=disk0,bus=ide.0",
+        "-netdev user,id=net0,hostfwd=tcp:127.0.0.1:13389-:3389",
+        "-device e1000e,netdev=net0",
+        "-device qemu-xhci",
+        "-audiodev none,id=snd0",
+        "-display none -vnc 127.0.0.1:5",
+        "-qmp unix:",
+    ] {
+        assert!(run_dry.stdout.contains(want), "missing `{want}` in:\n{}", run_dry.stdout);
+    }
+
+    let share_res = run(&["windows", "vm", "share", "--name", "win", "--dir", share.to_str().unwrap()], &envs);
+    assert_eq!(share_res.code, 0, "stderr: {}", share_res.stderr);
+    assert!(share_res.stdout.contains("-virtfs local,path="), "stdout:\n{}", share_res.stdout);
+    assert!(share_res.stdout.contains("mount_tag=share"), "stdout:\n{}", share_res.stdout);
+    assert!(share_res.stdout.contains("10.0.2.4"), "stdout:\n{}", share_res.stdout);
+    let meta2: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("win/win.json")).unwrap()).unwrap();
+    assert_eq!(meta2["share_dir"], fs::canonicalize(&share).unwrap().to_str().unwrap());
+
+    // start detached fake qemu, check running state, stop with SIGKILL
+    let started = run(&["windows", "vm", "run", "--name", "win", "--headless"], &envs);
+    assert_eq!(started.code, 0, "stderr: {}\nstdout: {}", started.stderr, started.stdout);
+    assert!(started.stdout.contains("started VM 'win'"), "stdout:\n{}", started.stdout);
+    assert!(root.join("win/qemu.pid").is_file());
+    assert!(log_text(&log).contains("-virtfs local,path="), "run log:\n{}", log_text(&log));
+    assert!(log_text(&root.join("win/qemu.log")).contains("--- start"), "qemu log missing");
+
+    let again_run = run(&["windows", "vm", "run", "--name", "win", "--headless"], &envs);
+    assert_eq!(again_run.code, 1);
+    assert!(again_run.stderr.contains("already running"), "stderr: {}", again_run.stderr);
+
+    let list_running = run(&["windows", "vm", "list", "--json"], &envs);
+    let v = parse_json(&list_running);
+    let win = v["vms"].as_array().unwrap().iter().find(|x| x["name"] == "win").unwrap();
+    assert_eq!(win["running"], true);
+    assert!(win["pid"].as_u64().unwrap() > 0);
+
+    // no qmp listener behind the fake qemu: screenshot fails honestly
+    let shot =
+        run(&["windows", "vm", "screenshot", "--name", "win", "--out", base.join("shot.png").to_str().unwrap()], &envs);
+    assert_eq!(shot.code, 1);
+    assert!(shot.stderr.contains("QMP"), "stderr: {}", shot.stderr);
+
+    let no_agent = run(&["windows", "vm", "exec", "--name", "win", "--exe", "C:\\app.exe"], &envs);
+    assert_eq!(no_agent.code, 1);
+    assert!(no_agent.stderr.contains("not available without guest agent"), "stderr: {}", no_agent.stderr);
+    let no_agent_smoke = run(&["windows", "vm", "smoke-test", "--name", "win", "--exe", "C:\\app.exe"], &envs);
+    assert_eq!(no_agent_smoke.code, 1);
+    assert!(no_agent_smoke.stderr.contains("not available without guest agent"));
+
+    let stop = run(&["windows", "vm", "stop", "--name", "win", "--force"], &envs);
+    assert_eq!(stop.code, 0, "stderr: {}", stop.stderr);
+    assert!(stop.stdout.contains("SIGKILL"), "stdout:\n{}", stop.stdout);
+    assert!(!root.join("win/qemu.pid").exists());
+    let stop_again = run(&["windows", "vm", "stop", "--name", "win"], &envs);
+    assert_eq!(stop_again.code, 0);
+    assert!(stop_again.stdout.contains("not running"));
+
+    let shot_stopped =
+        run(&["windows", "vm", "screenshot", "--name", "win", "--out", base.join("shot.png").to_str().unwrap()], &envs);
+    assert_eq!(shot_stopped.code, 1);
+    assert!(shot_stopped.stderr.contains("not running"), "stderr: {}", shot_stopped.stderr);
+
+    let human = run(&["windows", "vm", "list"], &envs);
+    assert_eq!(human.code, 0);
+    assert!(human.stdout.contains("win"), "stdout:\n{}", human.stdout);
+    assert!(human.stdout.contains("stopped"), "stdout:\n{}", human.stdout);
+}
+
+#[test]
+fn apple_vm_and_cross() {
+    let fb = fakebin("macvm");
+    write_script(&fb.join("qemu-img"), FAKE_QEMU_IMG_VM);
+    write_script(&fb.join("qemu-system-x86_64"), FAKE_QEMU_SYSTEM);
+    let path = path_with(&fb);
+    let base = tmpdir("macvm");
+    let root = base.join("macosvms");
+    let image = base.join("BaseSystem.qcow2");
+    fs::write(&image, b"apple-image").unwrap();
+    let opencore = base.join("OpenCore.qcow2");
+    fs::write(&opencore, b"opencore").unwrap();
+    let ovmf_code = base.join("OVMF_CODE_4M.fd");
+    fs::write(&ovmf_code, b"code").unwrap();
+    let ovmf_vars = base.join("OVMF_VARS_4M.fd");
+    fs::write(&ovmf_vars, b"vars").unwrap();
+    let log = base.join("fake.log");
+    let root_s = root.to_str().unwrap().to_string();
+    let log_s = log.to_str().unwrap().to_string();
+    let envs = [
+        ("PATH", path.as_str()),
+        ("PLATFORM_DEV_MACOS_VM_DIR", root_s.as_str()),
+        ("PLATFORM_DEV_OSK", ""),
+        ("FAKE_LOG", log_s.as_str()),
+    ];
+
+    let create = run(
+        &[
+            "apple",
+            "vm",
+            "create",
+            "--name",
+            "mac",
+            "--image",
+            image.to_str().unwrap(),
+            "--opencore",
+            opencore.to_str().unwrap(),
+            "--ovmf-code",
+            ovmf_code.to_str().unwrap(),
+            "--ovmf-vars",
+            ovmf_vars.to_str().unwrap(),
+            "--mem",
+            "8G",
+            "--disk",
+            "64G",
+        ],
+        &envs,
+    );
+    assert_eq!(create.code, 0, "stderr: {}\nstdout: {}", create.stderr, create.stdout);
+    assert!(create.stdout.contains("created macOS VM 'mac'"), "stdout:\n{}", create.stdout);
+    assert!(create.stdout.contains("licensed by Apple"), "stdout:\n{}", create.stdout);
+    assert!(root.join("mac/mac.qcow2").is_file());
+    assert_eq!(fs::read(root.join("mac/OVMF_VARS.fd")).unwrap(), b"vars");
+    let meta: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("mac/mac.json")).unwrap()).unwrap();
+    assert_eq!(meta["kind"], "macos");
+    assert_eq!(meta["mem_mb"], 8192);
+    assert_eq!(meta["opencore"], opencore.to_str().unwrap());
+    assert_eq!(meta["installer_image"], image.to_str().unwrap());
+
+    let again = run(&["apple", "vm", "create", "--name", "mac", "--image", image.to_str().unwrap()], &envs);
+    assert_eq!(again.code, 1);
+    assert!(again.stderr.contains("refusing to overwrite"));
+
+    let list = run(&["apple", "vm", "list", "--json"], &envs);
+    assert_eq!(list.code, 0, "stderr: {}", list.stderr);
+    let v = parse_json(&list);
+    assert_eq!(v["vms"].as_array().unwrap().len(), 1);
+    assert_eq!(v["vms"][0]["name"], "mac");
+    assert_eq!(v["vms"][0]["running"], false);
+
+    let no_osk = run(&["apple", "vm", "run", "--name", "mac", "--dry-run"], &envs);
+    assert_eq!(no_osk.code, 1);
+    assert!(no_osk.stderr.contains("OSK string required"), "stderr: {}", no_osk.stderr);
+
+    let dry = run(&["apple", "vm", "run", "--name", "mac", "--dry-run", "--install", "--osk", "TESTOSK"], &envs);
+    assert_eq!(dry.code, 0, "stderr: {}\nstdout: {}", dry.stderr, dry.stdout);
+    for want in [
+        "-machine q35",
+        "-accel kvm",
+        "-cpu Penryn,kvm=on,vendor=GenuineIntel",
+        "-device isa-applesmc,osk=TESTOSK",
+        "-drive if=pflash,format=raw,readonly=on,file=",
+        "-drive if=none,id=opencore,format=qcow2,file=",
+        "-device ide-hd,bus=ide.0,drive=opencore",
+        "if=none,id=disk0,format=qcow2",
+        "-netdev user,id=net0",
+        "-vnc 127.0.0.1:1",
+        "-qmp unix:",
+        "licensed by Apple",
+    ] {
+        assert!(dry.stdout.contains(want), "missing `{want}` in:\n{}", dry.stdout);
+    }
+    assert!(dry.stdout.contains("id=install"), "installer drive missing:\n{}", dry.stdout);
+
+    // VM without OpenCore: create works, run reports it honestly.
+    let no_oc = run(
+        &[
+            "apple",
+            "vm",
+            "create",
+            "--name",
+            "mac2",
+            "--image",
+            image.to_str().unwrap(),
+            "--ovmf-code",
+            ovmf_code.to_str().unwrap(),
+            "--ovmf-vars",
+            ovmf_vars.to_str().unwrap(),
+        ],
+        &envs,
+    );
+    assert_eq!(no_oc.code, 0, "stderr: {}", no_oc.stderr);
+    let run_no_oc = run(&["apple", "vm", "run", "--name", "mac2", "--dry-run", "--osk", "X"], &envs);
+    assert_eq!(run_no_oc.code, 1);
+    assert!(run_no_oc.stderr.contains("OpenCore image required"), "stderr: {}", run_no_oc.stderr);
+
+    let stop = run(&["apple", "vm", "stop", "--name", "mac2"], &envs);
+    assert_eq!(stop.code, 0);
+    assert!(stop.stdout.contains("not running"));
+
+    // osxcross dry-run
+    let osx = base.join("osxcross");
+    write_script(&osx.join("bin/o64-clang"), "#!/bin/sh\nexit 0\n");
+    write_script(&osx.join("bin/o64-clang++"), "#!/bin/sh\nexit 0\n");
+    fs::create_dir_all(osx.join("SDK/MacOSX14.0.sdk")).unwrap();
+    let proj = base.join("proj");
+    fs::create_dir_all(&proj).unwrap();
+    let cross = run(
+        &[
+            "apple",
+            "cross",
+            "--dir",
+            proj.to_str().unwrap(),
+            "--osxcross",
+            osx.to_str().unwrap(),
+            "--release",
+            "--dry-run",
+        ],
+        &envs,
+    );
+    assert_eq!(cross.code, 0, "stderr: {}\nstdout: {}", cross.stderr, cross.stdout);
+    assert!(cross.stdout.contains("CC_x86_64_apple_darwin="), "stdout:\n{}", cross.stdout);
+    assert!(cross.stdout.contains("o64-clang"), "stdout:\n{}", cross.stdout);
+    assert!(cross.stdout.contains("cargo build --target x86_64-apple-darwin --release"), "stdout:\n{}", cross.stdout);
+
+    // missing osxcross is an honest error
+    let empty_home = base.join("empty-home");
+    fs::create_dir_all(&empty_home).unwrap();
+    let home_s = empty_home.to_str().unwrap().to_string();
+    let missing = run(
+        &["apple", "cross", "--dir", proj.to_str().unwrap(), "--dry-run"],
+        &[("PATH", path.as_str()), ("OSXCROSS_ROOT", ""), ("OSXCROSS", ""), ("HOME", home_s.as_str())],
+    );
+    assert_eq!(missing.code, 1);
+    assert!(missing.stderr.contains("osxcross not found"), "stderr: {}", missing.stderr);
+}
+
+#[test]
+fn linux_container_flow() {
+    let fb = fakebin("container");
+    write_script(&fb.join("docker"), FAKE_DOCKER);
+    let path = path_with(&fb);
+    let base = tmpdir("container");
+    let log = base.join("fake.log");
+    let log_s = log.to_str().unwrap().to_string();
+    let envs = [("PATH", path.as_str()), ("FAKE_LOG", log_s.as_str())];
+
+    let cmd_run = run(&["linux", "container", "run", "--image", "ubuntu:24.04", "--cmd", "uname -a"], &envs);
+    assert_eq!(cmd_run.code, 0, "stderr: {}", cmd_run.stderr);
+    assert!(log_text(&log).contains("docker run --rm ubuntu:24.04 uname -a"), "log:\n{}", log_text(&log));
+
+    let argv_run =
+        run(&["linux", "container", "run", "--image", "alpine:3.20", "--name", "sandbox", "--", "uname", "-a"], &envs);
+    assert_eq!(argv_run.code, 0, "stderr: {}", argv_run.stderr);
+    assert!(log_text(&log).contains("docker run --rm --name sandbox alpine:3.20 uname -a"), "log:\n{}", log_text(&log));
+
+    let list_json = run(&["linux", "container", "list", "--json"], &envs);
+    assert_eq!(list_json.code, 0, "stderr: {}", list_json.stderr);
+    let v = parse_json(&list_json);
+    assert_eq!(v["containers"][0]["Names"], "sandbox");
+    assert!(log_text(&log).contains("docker ps -a --format {{json .}}"), "log:\n{}", log_text(&log));
+
+    let list = run(&["linux", "container", "list"], &envs);
+    assert_eq!(list.code, 0, "stderr: {}", list.stderr);
+    assert!(log_text(&log).contains("docker ps -a --format table"), "log:\n{}", log_text(&log));
+
+    let stop = run(&["linux", "container", "stop", "--name", "sandbox"], &envs);
+    assert_eq!(stop.code, 0, "stderr: {}", stop.stderr);
+    assert!(log_text(&log).contains("docker stop sandbox"), "log:\n{}", log_text(&log));
+
+    let bad = run(&["linux", "container", "run", "--image=-evil"], &envs);
+    assert_eq!(bad.code, 2, "stderr: {}", bad.stderr);
+
+    let check = run(&["linux", "vm", "check", "--json"], &envs);
+    assert_eq!(check.code, 0, "stderr: {}", check.stderr);
+    let v = parse_json(&check);
+    assert!(v["docker"].as_str().unwrap().ends_with("docker"));
+    assert_eq!(v["docker_server"], "29.1.3");
 }
 
 #[test]
