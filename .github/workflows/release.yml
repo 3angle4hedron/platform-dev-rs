@@ -25,10 +25,13 @@ jobs:
         run: |
           mkdir dist
           name="platform-dev-$GITHUB_REF_NAME-x86_64-linux"
+          skills="platform-dev-skills-$GITHUB_REF_NAME.tar.gz"
           cp target/release/platform-dev "dist/$name"
           cp install.sh dist/install.sh
-          cp -r skills dist/skills
-          cd dist && sha256sum "platform-dev-$GITHUB_REF_NAME-x86_64-linux" > SHA256SUMS.txt && cat SHA256SUMS.txt
+          tar czf "dist/$skills" skills
+          cd dist
+          sha256sum "$name" install.sh "$skills" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create the release (draft)
         env:
           GH_TOKEN: ${{ github.token }}
