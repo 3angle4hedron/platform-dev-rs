@@ -1,14 +1,14 @@
 ---
 name: platform-dev-apple
 description: Develop for iOS and macOS with Xcode, simctl, osxcross and QEMU macOS VMs.
-version: 0.2.0
+version: 0.3.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [macos, linux]
 metadata:
   hermes:
     tags: [apple, ios, macos, xcode, simctl, swiftui, swift, codesign]
-    related_skills: [platform-dev-android, platform-dev-linux, platform-dev-windows]
+    related_skills: [platform-dev-android, platform-dev-linux, platform-dev-windows, platform-dev-all-hardware-release]
 prerequisites:
   commands: [platform-dev]
 ---

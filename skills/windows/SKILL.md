@@ -1,14 +1,14 @@
 ---
 name: platform-dev-windows
 description: Build Windows apps from Rust, run them in Wine, and drive QEMU/KVM Windows VMs.
-version: 0.2.0
+version: 0.3.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
   hermes:
     tags: [windows, rust, mingw, wine, qemu, msix, powershell]
-    related_skills: [platform-dev-linux, platform-dev-apple, platform-dev-android]
+    related_skills: [platform-dev-linux, platform-dev-apple, platform-dev-android, platform-dev-all-hardware-release]
 prerequisites:
   commands: [platform-dev]
 ---

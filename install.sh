@@ -1,6 +1,6 @@
 #!/bin/sh
-# Install platform-dev: the `platform-dev` binary (Rust -> ~/.local/bin) and its four skills
-# (-> ~/.agents/skills/engineering/platform-dev/<platform>/SKILL.md). Safe to run again;
+# Install platform-dev: the `platform-dev` binary (Rust -> ~/.local/bin) and its five skills
+# (-> ~/.agents/skills/engineering/platform-dev/<name>/SKILL.md). Safe to run again;
 # PREFIX overrides ~/.local, SKILLS_DIR overrides the skills root.
 #
 # With Rust (cargo) it builds from this checkout. Without cargo, or when the build fails, it
@@ -49,7 +49,7 @@ cp "$bin" "$prefix/bin/platform-dev"
 chmod 755 "$prefix/bin/platform-dev"
 echo "installed: $prefix/bin/platform-dev ($version)"
 
-for p in android apple windows linux; do
+for p in android apple windows linux all-hardware-release; do
   src="$here/skills/$p/SKILL.md"
   [ -f "$src" ] || { echo "missing skill source: $src" >&2; exit 1; }
   mkdir -p "$skills_root/$p"

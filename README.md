@@ -5,13 +5,13 @@
  █▀▀ █▄▄ █▀█ ░█░ █▀░ █▄█ █▀▄ █░▀░█   █▄▀ ██▄ ▀▄▀
 </pre>
 
-**Develop and emulate on Android, Apple, Windows and Linux — one Rust CLI, one skill per platform.**
+**Develop and emulate on Android, Apple, Windows and Linux — one Rust CLI, a skill per platform, and an all-hardware release playbook.**
 
 [![Rust](https://img.shields.io/badge/rust-1.80%2B-orange?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![CI](https://img.shields.io/github/actions/workflow/status/Hermes-cli-rs/platform-dev-rs/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Hermes-cli-rs/platform-dev-rs/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-9aa7b4?style=flat-square)](https://www.rust-lang.org)
-[![skills](https://img.shields.io/badge/skills-4%20platforms-6f42c1?style=flat-square)](#skills)
+[![skills](https://img.shields.io/badge/skills-5-6f42c1?style=flat-square)](#skills)
 [![version](https://img.shields.io/badge/version-0.2.0-informational?style=flat-square)](https://github.com/Hermes-cli-rs/platform-dev-rs/releases/latest)
 
 <img src="docs/img/hero.png" alt="platform-dev doctor, android boot, apple sim list and skill list output on a Linux host" width="760">
@@ -29,8 +29,9 @@ with honest macOS-only checks, SwiftUI/C scaffolding, an honest QEMU/KVM macOS V
 (OVMF + OpenCore, user-supplied Apple image) and osxcross builds; Windows GNU cross-build, Wine
 runs and a full QEMU/KVM Windows VM lifecycle (create with overlay disks, detached run, pidfile,
 QMP screenshot, share, guest-agent exec, graceful stop); Linux QEMU VM helper and Docker distro
-sandboxes; and one bundled `SKILL.md` per platform printed by `skill print`.
-**Why:** Every platform keeps its dev and emulation workflow in one place — a scriptable CLI that shells out to the real tools with fixed argv and four skills that tell an agent the exact commands and pitfalls.
+sandboxes; one bundled `SKILL.md` per platform printed by `skill print`; and an all-hardware
+release skill covering the CI matrix, free Apple runners and real-surface tests.
+**Why:** Every platform keeps its dev and emulation workflow in one place — a scriptable CLI that shells out to the real tools with fixed argv and five skills that tell an agent the exact commands and pitfalls.
 **Interfaces:** CLI `platform-dev doctor | targets | android ... | apple ... | windows ... | linux ... | skill list|print <platform>`; plugins agent skills `platform-dev-android`, `platform-dev-apple`, `platform-dev-windows`, `platform-dev-linux`
 **Health:** `platform-dev --version && platform-dev doctor && platform-dev skill list`
 **Depends on:** none · **Used by:** hermes-mobile (Platform Dev screen) · self-description: `stack-part.json`
@@ -107,8 +108,9 @@ turns that into a per-platform yes/no table. Each platform then has its own comm
 - **Linux** — QEMU/KVM VM helper (`qemu-img create`, `qemu-system-x86_64` with `-enable-kvm` and
   `-cpu host` when `/dev/kvm` is writable), Docker distro sandboxes (`linux container
   run|list|stop` with fixed argv), and a flatpak/AppImage/systemd/docker tool inventory.
-- **Skills** — the four `skills/<platform>/SKILL.md` files are compiled into the binary:
-  `platform-dev skill print android|apple|windows|linux`.
+- **Skills** — the five `skills/<platform>/SKILL.md` files are compiled into the binary:
+  `platform-dev skill print android|apple|windows|linux|all-hardware-release`; `skill install`
+  copies them to `~/.agents/skills/engineering/platform-dev/`.
 
 ## Quick start
 
@@ -154,8 +156,9 @@ sh install.sh                 # builds with cargo, installs ~/.local/bin/platfor
 cargo install --path . --locked
 ```
 
-`install.sh` puts the binary in `$PREFIX/bin` (default `~/.local/bin`) and copies the four skills
+`install.sh` puts the binary in `$PREFIX/bin` (default `~/.local/bin`) and copies the five skills
 to `~/.agents/skills/engineering/platform-dev/<platform>/SKILL.md` (override with `SKILLS_DIR`).
+`platform-dev skill install [platform]` does the same from the embedded copies.
 It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when cargo is missing.
 
 ## Requirements
@@ -180,7 +183,7 @@ It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when 
 |---|---|
 | `platform-dev doctor [--json]` | Report Android SDK tools, AVDs, Xcode, rustup/mingw/Wine, QEMU/KVM, Docker (CLI + daemon), flatpak and systemctl on this host |
 | `platform-dev targets [--json]` | Per-platform availability for android, apple, windows, linux |
-| `platform-dev skill list [--json]` / `skill print <platform>` | List bundled skills or print one SKILL.md |
+| `platform-dev skill list [--json]` / `skill print <platform>` / `skill install [platform]` | List bundled skills, print one SKILL.md, or copy the skills to `~/.agents/skills/engineering/platform-dev/` |
 
 ### Android
 
@@ -259,6 +262,7 @@ simulator commands on Linux).
 | `platform-dev-apple` | `skills/apple/SKILL.md` | `~/.agents/skills/engineering/platform-dev/apple/SKILL.md` | `platform-dev skill print apple` |
 | `platform-dev-windows` | `skills/windows/SKILL.md` | `~/.agents/skills/engineering/platform-dev/windows/SKILL.md` | `platform-dev skill print windows` |
 | `platform-dev-linux` | `skills/linux/SKILL.md` | `~/.agents/skills/engineering/platform-dev/linux/SKILL.md` | `platform-dev skill print linux` |
+| `platform-dev-all-hardware-release` | `skills/all-hardware-release/SKILL.md` | `~/.agents/skills/engineering/platform-dev/all-hardware-release/SKILL.md` | `platform-dev skill print all-hardware-release` |
 
 The binary embeds the same files (`include_str!`), and a test asserts `skill print <p>` equals
 `skills/<p>/SKILL.md` byte for byte.

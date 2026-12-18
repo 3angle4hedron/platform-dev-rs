@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0
+
+All-hardware release playbook as a fifth bundled skill, installed through the CLI.
+
+- **New skill `skills/all-hardware-release/SKILL.md`** (`platform-dev-all-hardware-release`):
+  the full release playbook — per-platform target triples, runner labels, build commands and
+  artifact names for Linux (x86_64, aarch64), Windows (x64, arm64), macOS (arm64, x86_64),
+  Android (arm64-v8a, x86_64, armeabi-v7a) and iOS (device + simulator); free Apple runner facts
+  (ad-hoc `codesign --sign -`, simulator apps need no signing, no paid Developer Program);
+  runtime-test recipes per platform (Xvfb, adb install/screencap/logcat portrait+landscape,
+  QEMU Windows VM smoke test, `simctl boot/install/launch/screenshot`); verification checklist
+  (SHA256SUMS, tag == `Cargo.toml`, stack-sync, real-surface rule); pitfalls (glutin/glow has no
+  iOS backend, rfd has no iOS backend, keyring per-target features, NDK env, Windows console
+  subsystem, arm64 runner labels, exit codes); and a minimal copy-paste workflow.
+- **`platform-dev skill install [platform] [--dry-run] [--json]`**: copies the embedded
+  `SKILL.md` files to `$SKILLS_DIR/<platform>/` or `~/.agents/skills/engineering/platform-dev/`,
+  idempotent (`installed:` / `unchanged:` / `would install:` / `would update:`).
+- **Skills**: `skill list` now shows five skills; `all-hardware`, `release` and
+  `all-hardware-release` resolve in `skill print` / `skill install`.
+- **install.sh**: copies the fifth skill; README, MANUAL, ARCHITECTURE, CI parity loop and
+  `stack-part.json` updated to five skills.
+- **Tests**: 48 unit + 23 integration tests (skill install dry-run/write/idempotent/single/unknown,
+  five-skill list and alias resolution, repo-file parity for every skill).
+
 ## 0.2.0
 
 Emulators and VMs are now orchestrated in Rust (argv-only `Command` calls, no shell interpolation).

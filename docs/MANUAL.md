@@ -432,8 +432,13 @@ screenshots do not apply.
 ```sh
 platform-dev skill list [--json]
 platform-dev skill print <platform>
+platform-dev skill install [platform] [--dry-run] [--json]
 ```
 
-Platforms: `android`, `apple`, `windows`, `linux` (aliases `ios`, `macos`, `ios-macos`,
-`apple-ios-macos`, `ios/macos` map to `apple`). Prints the embedded `skills/<platform>/SKILL.md`
-verbatim. Unknown platform: exit 2 with the list.
+Platforms: `android`, `apple`, `windows`, `linux`, `all-hardware-release` (aliases `ios`, `macos`,
+`ios-macos`, `apple-ios-macos`, `ios/macos` map to `apple`; `all-hardware`, `release` map to
+`all-hardware-release`). `print` writes the embedded `skills/<platform>/SKILL.md` verbatim.
+`install` copies every bundled skill (or one `platform`) to
+`$SKILLS_DIR/<platform>/SKILL.md`, default `~/.agents/skills/engineering/platform-dev/`; it
+reports `installed:`, `unchanged:`, `would install:` or `would update:`, and `--json` returns
+rows of `{platform, skill_name, path, bytes, status}`. Unknown platform: exit 2 with the list.

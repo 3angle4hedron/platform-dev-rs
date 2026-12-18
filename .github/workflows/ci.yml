@@ -41,11 +41,11 @@ jobs:
         run: sh examples/demo.sh
       - name: Skill parity (skill print == skills/<p>/SKILL.md)
         run: |
-          for p in android apple windows linux; do
+          for p in android apple windows linux all-hardware-release; do
             target/release/platform-dev skill print "$p" > "/tmp/skill-$p.md"
             cmp -s "/tmp/skill-$p.md" "skills/$p/SKILL.md" || { echo "skill $p differs"; exit 1; }
           done
-          echo "skill parity: OK (4 platforms)"
+          echo "skill parity: OK (5 skills)"
 
   # licenses, advisories, banned crates and sources (deny.toml)
   deny:

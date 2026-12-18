@@ -179,6 +179,7 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
         Command::Skill { cmd } => match cmd {
             SkillCmd::List => skill::cmd_list(json),
             SkillCmd::Print { platform } => skill::cmd_print(&platform),
+            SkillCmd::Install { platform, dry_run } => skill::cmd_install(platform.as_deref(), dry_run, json),
         },
     }
 }
@@ -211,6 +212,8 @@ mod tests {
             vec!["platform-dev", "linux", "container", "list"],
             vec!["platform-dev", "linux", "container", "stop", "--name", "c"],
             vec!["platform-dev", "skill", "print", "android"],
+            vec!["platform-dev", "skill", "install"],
+            vec!["platform-dev", "skill", "install", "all-hardware-release", "--dry-run"],
         ] {
             assert!(Cli::try_parse_from(&argv).is_ok(), "failed to parse {argv:?}");
         }

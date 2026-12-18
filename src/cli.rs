@@ -631,8 +631,16 @@ pub enum SkillCmd {
     List,
     /// Print a bundled SKILL.md to stdout
     Print {
-        /// android | apple | windows | linux
+        /// android | apple | windows | linux | all-hardware-release
         platform: String,
+    },
+    /// Copy bundled skills to the shared library (~/.agents/skills/engineering/platform-dev)
+    Install {
+        /// A single platform (default: all bundled skills)
+        platform: Option<String>,
+        /// Print what would be written without writing it
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 

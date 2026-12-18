@@ -1,14 +1,14 @@
 ---
 name: platform-dev-linux
 description: Build native Linux apps, run QEMU/KVM VMs and Docker sandboxes, ship Flatpak/AppImage/systemd.
-version: 0.2.0
+version: 0.3.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [linux]
 metadata:
   hermes:
     tags: [linux, qemu, kvm, flatpak, appimage, systemd, cargo]
-    related_skills: [platform-dev-windows, platform-dev-apple, platform-dev-android]
+    related_skills: [platform-dev-windows, platform-dev-apple, platform-dev-android, platform-dev-all-hardware-release]
 prerequisites:
   commands: [platform-dev]
 ---

@@ -1224,7 +1224,7 @@ fn linux_container_flow() {
 
 #[test]
 fn skill_print_matches_shipped_skills() {
-    for p in ["android", "apple", "windows", "linux"] {
+    for p in ["android", "apple", "windows", "linux", "all-hardware-release"] {
         let out = run(&["skill", "print", p], &[]);
         assert_eq!(out.code, 0, "skill print {p}: {}", out.stderr);
         assert!(out.stdout.starts_with("---\n"), "missing frontmatter for {p}");
@@ -1235,26 +1235,79 @@ fn skill_print_matches_shipped_skills() {
     let alias = run(&["skill", "print", "ios"], &[]);
     assert_eq!(alias.code, 0);
     assert!(alias.stdout.contains("name: platform-dev-apple"));
+    let hw_alias = run(&["skill", "print", "all-hardware"], &[]);
+    assert_eq!(hw_alias.code, 0);
+    assert!(hw_alias.stdout.contains("name: platform-dev-all-hardware-release"));
 
     let list = run(&["skill", "list", "--json"], &[]);
     assert_eq!(list.code, 0);
     let v = parse_json(&list);
-    assert_eq!(v.as_array().unwrap().len(), 4);
+    assert_eq!(v.as_array().unwrap().len(), 5);
     let human = run(&["skill", "list"], &[]);
     assert!(human.stdout.contains("android"));
     assert!(human.stdout.contains("windows"));
+    assert!(human.stdout.contains("all-hardware-release"), "stdout:\n{}", human.stdout);
 
     let unknown = run(&["skill", "print", "plan9"], &[]);
     assert_eq!(unknown.code, 2);
     assert!(unknown.stderr.contains("unknown platform"), "stderr: {}", unknown.stderr);
     assert!(unknown.stderr.contains("android"));
     assert!(unknown.stderr.contains("linux"));
+    assert!(unknown.stderr.contains("all-hardware-release"), "stderr: {}", unknown.stderr);
+}
+
+#[test]
+fn skill_install_writes_five_skills_and_is_idempotent() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = tmpdir("skill-install");
+    let root_s = root.to_str().unwrap().to_string();
+    let envs = [("SKILLS_DIR", root_s.as_str())];
+
+    let dry = run(&["skill", "install", "--dry-run"], &envs);
+    assert_eq!(dry.code, 0, "stderr: {}", dry.stderr);
+    assert!(dry.stdout.contains("would install:"), "stdout:\n{}", dry.stdout);
+    assert!(!root.join("android/SKILL.md").exists(), "dry-run must not write");
+
+    let all = run(&["skill", "install", "--json"], &envs);
+    assert_eq!(all.code, 0, "stderr: {}", all.stderr);
+    let v = parse_json(&all);
+    let rows = v.as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let p = row["platform"].as_str().unwrap();
+        let dest = root.join(p).join("SKILL.md");
+        let on_disk = fs::read_to_string(&dest).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
+        let src = fs::read_to_string(repo.join("skills").join(p).join("SKILL.md")).unwrap();
+        assert_eq!(on_disk, src, "{p} installed bytes differ from the repo");
+        assert_eq!(row["status"], "installed");
+    }
+    let hw = fs::read_to_string(root.join("all-hardware-release/SKILL.md")).unwrap();
+    assert!(hw.contains("name: platform-dev-all-hardware-release"));
+    assert!(hw.contains("windows-11-arm"));
+    assert!(hw.contains("xcrun simctl boot"));
+
+    let again = run(&["skill", "install"], &envs);
+    assert_eq!(again.code, 0, "stderr: {}", again.stderr);
+    assert!(!again.stdout.contains("installed:"), "second run should be unchanged:\n{}", again.stdout);
+    assert_eq!(again.stdout.matches("unchanged:").count(), 5, "stdout:\n{}", again.stdout);
+
+    let one_root = tmpdir("skill-install-one");
+    let one = run(&["skill", "install", "all-hardware", "--json"], &[("SKILLS_DIR", one_root.to_str().unwrap())]);
+    assert_eq!(one.code, 0, "stderr: {}", one.stderr);
+    let v = parse_json(&one);
+    assert_eq!(v.as_array().unwrap().len(), 1);
+    assert!(one_root.join("all-hardware-release/SKILL.md").is_file());
+    assert!(!one_root.join("android/SKILL.md").exists());
+
+    let unknown = run(&["skill", "install", "plan9"], &envs);
+    assert_eq!(unknown.code, 2);
+    assert!(unknown.stderr.contains("unknown platform"), "stderr: {}", unknown.stderr);
 }
 
 #[test]
 fn shipped_skills_match_repo_files() {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    for p in ["android", "apple", "windows", "linux"] {
+    for p in ["android", "apple", "windows", "linux", "all-hardware-release"] {
         let path = repo.join("skills").join(p).join("SKILL.md");
         let on_disk = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let printed = run(&["skill", "print", p], &[]).stdout;

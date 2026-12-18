@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "name": "platform-dev-rs",
-  "tagline": "One Rust CLI and four skills to develop, build and emulate on Android, Apple, Windows and Linux.",
-  "what_it_is": "Rust CLI (`platform-dev`) and Hermes skill pack for every platform: doctor/targets reporting adb/emulator/qemu/KVM/docker/wine/Xcode honestly; Android AVD list/boot, adb devices/install/logcat/PNG screenshot/shell, NDK cross-compile env exports, Gradle and scrcpy; Apple Xcode/simctl checks with honest macOS-only errors, SwiftUI/Swift/C scaffolding, an honest QEMU/KVM macOS VM orchestrator (OVMF + OpenCore, user-supplied Apple image, no downloads) and osxcross cross builds; Windows x86_64-pc-windows-gnu setup/cross-build, Wine runs and a full QEMU/KVM Windows VM lifecycle (create with qcow2 overlay, detached run with pidfile/log, QMP screenshot, share, guest-agent exec, graceful stop); Linux QEMU VM helper and Docker distro containers; four bundled SKILL.md files printed by `skill print`.",
-  "why_it_exists": "Developing and emulating on four platforms otherwise means remembering four toolchains, their paths, their pitfalls and which ones cannot run on the current host; this puts the real tools, VM/emulator lifecycles and the exact commands behind one CLI and one skill per platform.",
+  "tagline": "One Rust CLI and five skills to develop, build and emulate on Android, Apple, Windows and Linux and ship an all-hardware release.",
+  "what_it_is": "Rust CLI (`platform-dev`) and Hermes skill pack for every platform: doctor/targets reporting adb/emulator/qemu/KVM/docker/wine/Xcode honestly; Android AVD list/boot, adb devices/install/logcat/PNG screenshot/shell, NDK cross-compile env exports, Gradle and scrcpy; Apple Xcode/simctl checks with honest macOS-only errors, SwiftUI/Swift/C scaffolding, an honest QEMU/KVM macOS VM orchestrator (OVMF + OpenCore, user-supplied Apple image, no downloads) and osxcross cross builds; Windows x86_64-pc-windows-gnu setup/cross-build, Wine runs and a full QEMU/KVM Windows VM lifecycle (create with qcow2 overlay, detached run with pidfile/log, QMP screenshot, share, guest-agent exec, graceful stop); Linux QEMU VM helper and Docker distro containers; five bundled SKILL.md files printed by `skill print`, including `all-hardware-release` (CI matrix, free Apple runners, real-surface tests); `skill install` copies them to `~/.agents/skills/engineering/platform-dev/`.",
+  "why_it_exists": "Developing and emulating on four platforms otherwise means remembering four toolchains, their paths, their pitfalls and which ones cannot run on the current host, and shipping a release means repeating an eleven-target CI matrix and real-surface checks; this puts the real tools, VM/emulator lifecycles, the callable commands behind one CLI and one all-hardware release playbook.",
   "who_uses_it": [
     "Hermes profiles and the Rust Hermes app",
     "developers building and testing apps on Android, Apple, Windows and Linux",
@@ -36,11 +36,11 @@
       "platform-dev windows vm create|run|list|stop|screenshot|share|exec|smoke-test",
       "platform-dev linux vm list|create|run|check",
       "platform-dev linux container run|list|stop",
-      "platform-dev skill list|print <platform>"
+      "platform-dev skill list|print <platform>|install [platform]"
     ],
     "http": [],
     "plugins": [
-      "agent skills platform-dev-android, platform-dev-apple, platform-dev-windows, platform-dev-linux installed under ~/.agents/skills/engineering/platform-dev/"
+      "agent skills platform-dev-android, platform-dev-apple, platform-dev-windows, platform-dev-linux, platform-dev-all-hardware-release installed under ~/.agents/skills/engineering/platform-dev/"
     ]
   },
   "health_check": "platform-dev --version && platform-dev doctor && platform-dev skill list",

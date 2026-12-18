@@ -1,14 +1,14 @@
 ---
 name: platform-dev-android
 description: Develop, build and emulate Android apps with adb, AVDs, NDK, Gradle and scrcpy.
-version: 0.2.0
+version: 0.3.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos]
 metadata:
   hermes:
     tags: [android, adb, emulator, avd, ndk, gradle, rust, scrcpy]
-    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux]
+    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux, platform-dev-all-hardware-release]
 prerequisites:
   commands: [platform-dev]
 ---

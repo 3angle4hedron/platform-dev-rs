@@ -19,7 +19,7 @@ fixed argv through `std::process::Command`, and reports failure with an actionab
 | `src/vm.rs` | Shared VM store and lifecycle: `VmMeta` JSON, pidfile liveness, detached spawn, stop escalation, QMP screendump verification, size parsing, guest-exec polling |
 | `src/qmp.rs` | QMP JSON client over `std::os::unix::net::UnixStream`: capabilities handshake, event skipping, request builders, reply/guest-status parsing, base64 decode |
 | `src/doctor.rs` | `doctor` report (host + all four platforms, incl. docker/daemon), `targets` rows |
-| `src/skill.rs` | `include_str!` of `skills/<platform>/SKILL.md`, `skill list`, `skill print` |
+| `src/skill.rs` | `include_str!` of `skills/<platform>/SKILL.md`, `skill list`, `skill print`, `skill install` |
 
 ## Tool resolution
 
