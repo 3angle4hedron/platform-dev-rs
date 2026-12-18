@@ -22,7 +22,11 @@
 
 ## What this part is
 
-**What:** Rust CLI (`platform-dev`) and Hermes skill pack for Android, Apple (iOS/macOS), Windows and Linux: SDK/tool doctor, AVD list and emulator boot, adb devices/install/logcat/screenshot/shell, NDK cross-compile env, Gradle and scrcpy; Xcode/`simctl` with honest macOS-only checks plus SwiftUI/C scaffolding; Windows GNU cross-build and Wine runs; a QEMU/KVM VM helper; and one bundled `SKILL.md` per platform printed by `skill print`.
+**What:** Rust CLI (`platform-dev`) and Hermes skill pack for Android, Apple (iOS/macOS), Windows and Linux:
+SDK/tool doctor, AVD list and emulator boot, adb devices/install/logcat/screenshot/shell, NDK
+cross-compile env, Gradle and scrcpy; Xcode/`simctl` with honest macOS-only checks plus SwiftUI/C
+scaffolding; Windows GNU cross-build and Wine runs; a QEMU/KVM VM helper; and one bundled
+`SKILL.md` per platform printed by `skill print`.
 **Why:** Every platform keeps its dev and emulation workflow in one place — a scriptable CLI that shells out to the real tools with fixed argv and four skills that tell an agent the exact commands and pitfalls.
 **Interfaces:** CLI `platform-dev doctor | targets | android ... | apple ... | windows ... | linux ... | skill list|print <platform>`; plugins agent skills `platform-dev-android`, `platform-dev-apple`, `platform-dev-windows`, `platform-dev-linux`
 **Health:** `platform-dev --version && platform-dev doctor && platform-dev skill list`
@@ -115,6 +119,17 @@ cargo install --path . --locked
 `install.sh` puts the binary in `$PREFIX/bin` (default `~/.local/bin`) and copies the four skills
 to `~/.agents/skills/engineering/platform-dev/<platform>/SKILL.md` (override with `SKILLS_DIR`).
 It is idempotent and verifies the prebuilt binary against `SHA256SUMS.txt` when cargo is missing.
+
+## Requirements
+
+- Rust 1.80 or newer and cargo to build; git and a POSIX shell for `install.sh`.
+- Android commands need an Android SDK (`~/Android/Sdk` or `--sdk`), a system image for the AVD you
+  boot, and KVM (`/dev/kvm` readable/writable) for x86_64 emulator images.
+- Apple simulator commands need macOS with Xcode; checks, scaffolds and skills work on Linux.
+- Windows cross-builds need the `x86_64-pc-windows-gnu` rustup target and `x86_64-w64-mingw32-gcc`;
+  Wine to run `.exe` files; QEMU/KVM for Windows VMs.
+- Linux VMs need `qemu-img` and `qemu-system-x86_64`; packaging also uses flatpak, appimagetool
+  and systemctl when present.
 
 ## Commands
 

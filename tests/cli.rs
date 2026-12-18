@@ -640,6 +640,7 @@ fn windows_setup_gnu_ready() {
     write_script(&fb.join("rustup"), FAKE_RUSTUP_INSTALLED);
     write_script(&fb.join("x86_64-w64-mingw32-gcc"), FAKE_GCC);
     write_script(&fb.join("wine"), FAKE_WINE);
+    write_script(&fb.join("qemu-system-x86_64"), "#!/bin/sh\nexit 0\n");
     let path = path_with(&fb);
     let log = tmpdir("wingnu-log").join("fake.log");
     let out = run(&["windows", "setup-gnu", "--json"], &[("PATH", &path), ("FAKE_LOG", log.to_str().unwrap())]);
