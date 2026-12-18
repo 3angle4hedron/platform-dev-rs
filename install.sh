@@ -18,7 +18,7 @@ prebuilt() {
     exit 1
   }
   command -v curl >/dev/null || { echo "missing: curl (or install Rust to build instead)" >&2; exit 1; }
-  url="https://github.com/hunterlaidlawwork/platform-dev-rs/releases/download/v$version"
+  url="https://github.com/Hermes-cli-rs/platform-dev-rs/releases/download/v$version"
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   curl -fsSL -o "$dir/platform-dev-x86_64-linux" "$url/platform-dev-v$version-x86_64-linux"

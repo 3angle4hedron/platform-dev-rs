@@ -53,5 +53,5 @@ chose to execute — the same as running those build tools directly.
 ## Reporting
 
 Open a private security advisory on the GitHub repository
-(`hunterlaidlawwork/platform-dev-rs`) with the version, host OS, command line and observed
+(`Hermes-cli-rs/platform-dev-rs`) with the version, host OS, command line and observed
 behaviour. Do not include secrets or personal paths in the report.
