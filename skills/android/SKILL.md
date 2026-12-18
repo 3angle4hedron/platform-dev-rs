@@ -1,0 +1,142 @@
+---
+name: platform-dev-android
+description: Develop, build and emulate Android apps with adb, AVDs, NDK, Gradle and scrcpy.
+version: 0.1.0
+author: platform-dev-rs contributors
+license: MIT
+platforms: [linux, macos]
+metadata:
+  hermes:
+    tags: [android, adb, emulator, avd, ndk, gradle, rust, scrcpy]
+    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux]
+prerequisites:
+  commands: [platform-dev]
+---
+
+# Android Dev and Emulation
+
+`platform-dev android ...` wraps the Android SDK tools (`adb`, `emulator`, `avdmanager`, `sdkmanager`)
+with fixed argv and JSON output. The raw commands are shown too, so the workflow works with or
+without the CLI. Install the CLI with `sh install.sh` from `platform-dev-rs` (binary goes to
+`~/.local/bin/platform-dev`).
+
+## Quick start
+
+```sh
+platform-dev doctor                          # what is installed: adb, emulator, NDK, images, AVDs
+platform-dev targets                         # per-platform status on this host
+platform-dev android list-avds               # emulator -list-avds
+platform-dev android boot pixel --headless --wait 180
+platform-dev android devices
+platform-dev android install app/build/outputs/apk/debug/app-debug.apk --serial emulator-5554
+platform-dev android logcat --serial emulator-5554 --lines 200 --tag ActivityManager
+platform-dev android shot --serial emulator-5554 --out /tmp/shot.png
+platform-dev android shell --serial emulator-5554 getprop ro.build.version.release
+```
+
+## SDK discovery
+
+`platform-dev` resolves the Android SDK root in this order: `--sdk DIR`,
+`$PLATFORM_DEV_ANDROID_SDK`, `$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, then `~/Android/Sdk`.
+
+| Tool | Path under the SDK |
+|---|---|
+| `adb` | `platform-tools/adb` (else `adb` on PATH) |
+| `emulator` | `emulator/emulator` (else `emulator` on PATH) |
+| `avdmanager`, `sdkmanager` | `cmdline-tools/latest/bin/` (then other versions, `tools/bin/`, PATH) |
+| NDK | `ndk/<newest version>` |
+| Build tools | `build-tools/<newest version>` |
+| Platforms | `platforms/android-<api>` |
+| System images | `system-images/<api>/<tag>/<abi>` |
+
+Export `ANDROID_HOME` and `ANDROID_NDK_ROOT` in the same shell as any build tool that looks them up.
+
+## Emulation workflow
+
+1. **Create an AVD** (once):
+
+   ```sh
+   sdkmanager "system-images;android-33;google_apis;x86_64"
+   avdmanager create avd -n pixel -k "system-images;android-33;google_apis;x86_64" -d pixel_6
+   platform-dev android list-avds
+   ```
+
+2. **Boot it** — `platform-dev android boot pixel --headless --wait 180` runs
+   `emulator -avd pixel -port 5554 -no-snapshot-save -no-window -gpu swiftshader_indirect`
+   and polls `adb -s emulator-5554 shell getprop sys.boot_completed` until it returns `1`
+   (exit 1 on timeout or early emulator exit; the emulator is killed on timeout).
+   Add `--cold` for `-no-snapshot` and `--gpu host` when a desktop GPU is available.
+
+3. **Confirm and use**:
+
+   ```sh
+   platform-dev android devices                       # adb devices -l
+   platform-dev android install app.apk --serial emulator-5554   # adb -s ... install -r
+   platform-dev android shell --serial emulator-5554 pm list packages | grep myapp
+   platform-dev android logcat --serial emulator-5554 --lines 300 --tag MyApp
+   platform-dev android shot --serial emulator-5554 --out /tmp/shot.png
+   ```
+
+4. **Interactive mirroring** (needs a graphical session): `platform-dev android scrcpy --serial emulator-5554`
+   or plain `scrcpy -s emulator-5554`. On a headless server use `android shot`.
+
+## Building
+
+- **Gradle**: `platform-dev android gradle --dir app --release` runs `./gradlew assembleRelease`
+  (default task is `assembleDebug`; `--task` overrides). The wrapper must exist and be executable.
+- **Rust with cargo-apk**: `cargo apk build --lib` (debug) or `cargo apk build --release --lib`.
+- **NDK cross-compile for Rust**:
+
+  ```sh
+  eval "$(platform-dev android ndk-env --target aarch64-linux-android --api 26)"
+  cargo build --target aarch64-linux-android --release
+  ```
+
+  `ndk-env` exports `ANDROID_HOME`, `ANDROID_NDK_ROOT`, `CC_aarch64_linux_android`, `AR_...`,
+  `RANLIB_...` and `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`, pointing at
+  `$NDK/toolchains/llvm/prebuilt/<host>/bin/aarch64-linux-android26-clang` (and `llvm-ar`,
+  `llvm-ranlib`). Supported targets: `aarch64-linux-android`, `armv7-linux-androideabi`,
+  `x86_64-linux-android`, `i686-linux-android`.
+
+## Pitfalls
+
+- **Screenshots**: use `adb exec-out screencap -p > shot.png`, not `adb shell screencap -p`,
+  because some adb builds rewrite LF to CRLF and corrupt the PNG. `platform-dev android shot`
+  uses `exec-out` and rejects output without the PNG magic bytes.
+- **KVM**: x86_64 system images need `/dev/kvm` readable and writable by your user (be in the
+  `kvm` group). Without it the emulator exits almost immediately; run the emulator directly to
+  read its error, since `android boot` suppresses emulator output.
+- **Old adb**: distro `adb` packages can lag behind the SDK. Prefer `$ANDROID_HOME/platform-tools/adb`
+  and run `adb kill-server` after replacing the binary.
+- **Unauthorized device**: a phone shows `unauthorized` in `adb devices` until the RSA prompt is
+  accepted on the device.
+- **Emulator ports**: the first emulator uses 5554/5555 (`emulator-5554`); a second needs
+  `--port 5556` (serial `emulator-5556`).
+- **Stale snapshots**: default boot loads a snapshot; use `-no-snapshot-save` (default in
+  `android boot`) or `--cold` when a build must start clean.
+- **AVD files**: `~/.android/avd/<name>.ini` points at `<name>.avd/`. `emulator -list-avds`
+  reads `~/.android/avd`; `android list-avds` falls back to those `.ini` files when the emulator
+  binary is missing.
+- **Fresh shell builds**: export `ANDROID_HOME` and `ANDROID_NDK_ROOT` before `cargo apk build`,
+  or it fails with "Android SDK is not found" and leaves an old APK on disk that looks current.
+- **16 KB page size** (Android 15+ devices): emit
+  `cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384` from `build.rs`, because cargo-apk
+  overrides `RUSTFLAGS`. Verify with `llvm-readelf -l` (alignment `0x4000`).
+- **DEX helpers**: compile Java with build-tools 36.1.0 `d8 --min-api 26`; build-tools 34.0.0
+  fails on javac 21 class files.
+- **Phone to PC service**: `adb reverse tcp:8788 tcp:8788` needs no firewall change; the phone
+  reaches the PC service on `127.0.0.1:8788`.
+
+## Verify
+
+```sh
+platform-dev android list-avds --json
+platform-dev android devices --json
+platform-dev doctor --json
+adb -s emulator-5554 shell getprop sys.boot_completed    # prints 1 when booted
+```
+
+## Related
+
+- `platform-dev skill print linux` for host QEMU and packaging notes.
+- `platform-dev skill print apple` for the iOS side of a cross-platform app.

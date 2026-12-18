@@ -1,0 +1,28 @@
+[package]
+name = "platform-dev"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+description = "Rust CLI and Hermes skill pack to develop, build and emulate apps on Android, Apple (iOS/macOS), Windows and Linux"
+repository = "https://github.com/hunterlaidlawwork/platform-dev-rs"
+readme = "README.md"
+keywords = ["android", "ios", "macos", "windows", "linux", "emulator", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[lib]
+name = "platform_dev"
+path = "src/lib.rs"
+
+[[bin]]
+name = "platform-dev"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+strip = true
+lto = "thin"

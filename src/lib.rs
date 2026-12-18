@@ -1,0 +1,125 @@
+//! platform-dev — develop, build and emulate apps on Android, Apple (iOS/macOS), Windows and Linux.
+//!
+//! One Rust binary (`platform-dev`) plus a bundled skill pack (`skills/<platform>/SKILL.md`).
+//! Every external tool (adb, emulator, xcrun, rustup, wine, qemu) is called with fixed argv
+//! through [`std::process::Command`]; this crate never builds shell strings to execute.
+//!
+//! Exit codes: `0` ok, `1` runtime failure, `2` usage error, `3` not supported on this host.
+
+pub mod android;
+pub mod apple;
+pub mod cli;
+pub mod doctor;
+pub mod linux;
+pub mod skill;
+pub mod tools;
+pub mod windows;
+
+use cli::{AndroidCmd, AppleCmd, AppleSimCmd, Cli, Command, LinuxCmd, LinuxVmCmd, SkillCmd, WindowsCmd};
+use tools::CliError;
+
+/// Crate version, printed by `platform-dev --version`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Dispatch a parsed [`Cli`] to the platform module.
+pub fn run(cli: Cli) -> Result<(), CliError> {
+    let home = tools::home_dir();
+    let sdk = android::Sdk::resolve(cli.sdk.as_deref(), &home);
+    let json = cli.json;
+    match cli.command {
+        Command::Doctor => doctor::cmd_doctor(&sdk, json),
+        Command::Targets => doctor::cmd_targets(&sdk, json),
+        Command::Android { cmd } => match cmd {
+            AndroidCmd::ListAvds => android::cmd_list_avds(&sdk, json),
+            AndroidCmd::Devices => android::cmd_devices(&sdk, json),
+            AndroidCmd::Boot { avd, headless, cold, port, wait, gpu, dry_run } => {
+                android::cmd_boot(&sdk, &android::BootOpts { avd, headless, cold, port, wait_secs: wait, gpu, dry_run })
+            }
+            AndroidCmd::Install { apk, serial, no_reinstall } => {
+                android::cmd_install(&sdk, &android::InstallOpts { apk, serial, reinstall: !no_reinstall })
+            }
+            AndroidCmd::Logcat { serial, lines, tag, follow, clear } => {
+                android::cmd_logcat(&sdk, &android::LogcatOpts { serial, lines, tag, follow, clear })
+            }
+            AndroidCmd::Shot { out, serial } => android::cmd_shot(&sdk, &android::ShotOpts { out, serial }),
+            AndroidCmd::Shell { serial, command } => android::cmd_shell(&sdk, &android::ShellOpts { serial, command }),
+            AndroidCmd::NdkEnv { target, api } => android::cmd_ndk_env(&sdk, &target, api, json),
+            AndroidCmd::Gradle { dir, task, release, dry_run } => {
+                android::cmd_gradle(&android::GradleOpts { dir, task, release, dry_run })
+            }
+            AndroidCmd::Scrcpy { serial, extra, dry_run } => {
+                android::cmd_scrcpy(&android::ScrcpyOpts { serial, extra, dry_run })
+            }
+        },
+        Command::Apple { cmd } => match cmd {
+            AppleCmd::Check => apple::cmd_check(json),
+            AppleCmd::Scaffold { kind, name, out } => apple::cmd_scaffold(&kind, &name, &out),
+            AppleCmd::Sim { cmd } => match cmd {
+                AppleSimCmd::List { available } => apple::cmd_sim_list(available, json),
+                AppleSimCmd::Boot { udid, wait, open } => apple::cmd_sim_boot(&udid, wait, open),
+                AppleSimCmd::Screenshot { out, udid } => apple::cmd_sim_screenshot(&out, udid.as_deref()),
+                AppleSimCmd::Install { app, udid } => apple::cmd_sim_install(&app, udid.as_deref()),
+                AppleSimCmd::Launch { bundle, udid } => apple::cmd_sim_launch(&bundle, udid.as_deref()),
+                AppleSimCmd::Shutdown { udid } => apple::cmd_sim_shutdown(udid.as_deref()),
+            },
+        },
+        Command::Windows { cmd } => match cmd {
+            WindowsCmd::SetupGnu { install, dry_run } => windows::cmd_setup_gnu(install, dry_run, json),
+            WindowsCmd::Cross { dir, release, dry_run } => windows::cmd_cross(dir.as_deref(), release, dry_run),
+            WindowsCmd::RunWine { exe, args, dry_run } => windows::cmd_run_wine(&exe, &args, dry_run),
+        },
+        Command::Linux { cmd } => match cmd {
+            LinuxCmd::Vm { cmd } => match cmd {
+                LinuxVmCmd::List => linux::cmd_vm_list(json),
+                LinuxVmCmd::Create { name, iso, disk_gb, mem_mb, cpus, dry_run } => {
+                    linux::cmd_vm_create(&linux::CreateOpts { name, iso, disk_gb, mem_mb, cpus, dry_run })
+                }
+                LinuxVmCmd::Run { name, iso, mem_mb, cpus, display, dry_run } => {
+                    linux::cmd_vm_run(&linux::RunOpts { name, iso, mem_mb, cpus, display, dry_run })
+                }
+                LinuxVmCmd::Check => linux::cmd_vm_check(json),
+            },
+        },
+        Command::Skill { cmd } => match cmd {
+            SkillCmd::List => skill::cmd_list(json),
+            SkillCmd::Print { platform } => skill::cmd_print(&platform),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn clap_parses_every_top_level_command() {
+        for argv in [
+            vec!["platform-dev", "doctor"],
+            vec!["platform-dev", "targets"],
+            vec!["platform-dev", "android", "list-avds"],
+            vec!["platform-dev", "apple", "sim", "list"],
+            vec!["platform-dev", "windows", "setup-gnu"],
+            vec!["platform-dev", "linux", "vm", "list"],
+            vec!["platform-dev", "skill", "print", "android"],
+        ] {
+            assert!(Cli::try_parse_from(&argv).is_ok(), "failed to parse {argv:?}");
+        }
+    }
+
+    #[test]
+    fn android_shell_accepts_hyphen_values() {
+        let cli = Cli::try_parse_from(["platform-dev", "android", "shell", "getprop", "-x", "ro.build"]).unwrap();
+        match cli.command {
+            Command::Android { cmd: AndroidCmd::Shell { command, .. } } => {
+                assert_eq!(command, vec!["getprop", "-x", "ro.build"]);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn version_matches_cargo() {
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+    }
+}
