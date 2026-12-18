@@ -297,7 +297,7 @@ Built with and on the shoulders of these projects — thank you to their authors
   `EmbarkStudios/cargo-deny-action` and the RustSec `cargo-audit` project; CI gates.
 - **shields.io** — badge images.
 
-**AI-assisted:** Anthropic Claude via the Claude Code CLI (`claude -p`), OpenAI Codex CLI (`codex exec`), and DeepSeek (`deepseek/deepseek-v4.1-flash-1214` via OpenRouter) for delegated parts — run under the ENI/Hermes Agent profile and Hermes Powerkit tooling. Thank you to Anthropic, OpenAI, DeepSeek and Nous Research.
+**AI-assisted:** Anthropic Claude via the Claude Code CLI (`claude -p`), OpenAI Codex CLI (`codex exec`), and DeepSeek (`deepseek/deepseek-v4.1-flash-1214` via OpenRouter) for delegated parts — run under the Hermes Agent profile and Hermes Powerkit tooling. Thank you to Anthropic, OpenAI, DeepSeek and Nous Research.
 
 People and roles: [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
