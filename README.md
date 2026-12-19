@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/hero.svg" width="1200" alt="platform-dev-rs — cross-platform dev CLI and skills">
+
 <pre>
  █▀█ █░░ ▄▀█ ▀█▀ █▀▀ █▀█ █▀█ █▀▄▀█   █▀▄ █▀▀ █░█
  █▀▀ █▄▄ █▀█ ░█░ █▀░ █▄█ █▀▄ █░▀░█   █▄▀ ██▄ ▀▄▀
