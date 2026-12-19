@@ -2,8 +2,8 @@
 //!
 //! Each VM lives in its own directory with a `<name>.json` metadata file (written here), a qcow2
 //! disk, `qemu.pid`, `qemu.log`, the QMP unix socket `qmp.sock` and an optional guest-agent socket.
-//! Nothing here runs a shell: signals use the `kill` binary with argv, and QMP is plain JSON over
-//! a `UnixStream`.
+//! Nothing here runs a shell: signals use the `kill` binary (`taskkill` on Windows) with argv, and
+//! QMP is plain JSON over a `UnixStream`.
 
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -207,7 +207,7 @@ pub fn pid_alive(pid: u32) -> bool {
             Some(_) => true,
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(unix, not(target_os = "linux")))]
     {
         Command::new("kill")
             .args(["-0", &pid.to_string()])
@@ -217,6 +217,29 @@ pub fn pid_alive(pid: u32) -> bool {
             .status()
             .map(|s| s.success())
             .unwrap_or(false)
+    }
+    #[cfg(windows)]
+    {
+        // No `kill` binary on Windows: ask tasklist for the exact PID in CSV form. A missing task
+        // prints only `INFO: ...` (no comma-separated PID column), so match the PID column itself.
+        let Ok(out) = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            return false;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.lines().any(|line| {
+            let cols: Vec<&str> = line.split(',').map(|c| c.trim().trim_matches('"')).collect();
+            cols.len() >= 2 && cols[1].parse::<u32>().ok() == Some(pid)
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
     }
 }
 
