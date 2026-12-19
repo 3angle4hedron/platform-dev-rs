@@ -1,7 +1,6 @@
 //! Integration tests: drive the built `platform-dev` binary against fake SDK trees and stub
 //! tools on PATH so every command is exercised deterministically on any Linux/macOS CI host.
 
-
 #![cfg(unix)] // unix-only test harness (chmod +x shims)
 
 use std::fs;
