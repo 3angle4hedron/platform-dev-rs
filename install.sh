@@ -56,3 +56,21 @@ for p in android apple windows linux all-hardware-release; do
   cp "$src" "$skills_root/$p/SKILL.md"
   echo "installed skill: $skills_root/$p/SKILL.md"
 done
+
+if [ -f "$here/plugin/plugin.yaml" ]; then
+  hermes_home=${HERMES_HOME:-$HOME/.hermes}
+  desktop_dir=${PLATFORM_DEV_DESKTOP_PLUGINS:-$hermes_home/desktop-plugins}
+  plugin_dst="$hermes_home/plugins/phone"
+  mkdir -p "$plugin_dst/dashboard/dist" "$plugin_dst/desktop"
+  cp "$here/plugin/plugin.yaml" "$here/plugin/__init__.py" "$here/plugin/phone.py" "$plugin_dst/"
+  cp "$here/plugin/dashboard/manifest.json" "$here/plugin/dashboard/plugin_api.py" "$plugin_dst/dashboard/"
+  cp "$here/plugin/dashboard/dist/index.js" "$plugin_dst/dashboard/dist/"
+  cp "$here/plugin/desktop/plugin.js" "$plugin_dst/desktop/"
+  echo "installed plugin: $plugin_dst"
+  mkdir -p "$desktop_dir/phone"
+  cp "$here/plugin/desktop/plugin.js" "$desktop_dir/phone/plugin.js"
+  echo "installed desktop plugin: $desktop_dir/phone/plugin.js"
+  if command -v hermes >/dev/null 2>&1; then
+    hermes plugins enable phone >/dev/null 2>&1 || true
+  fi
+fi

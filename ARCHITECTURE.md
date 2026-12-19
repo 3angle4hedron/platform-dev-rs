@@ -16,6 +16,8 @@ fixed argv through `std::process::Command`, and reports failure with an actionab
 | `src/apple.rs` | Apple tool probe, macOS-only `xcrun simctl` wrappers, honest unsupported errors, SwiftUI/Swift/C scaffolds, `apple vm` macOS QEMU orchestrator (OVMF/OpenCore/OSK/Apple image) and `apple cross` (osxcross) |
 | `src/windows.rs` | rustup target/mingw/Wine/QEMU probe, `setup-gnu`, cargo cross build, Wine run, `windows vm` lifecycle (create/overlay metadata, qemu argv, detached run, list, stop, screenshot, share, guest-agent exec/smoke-test) |
 | `src/linux.rs` | Linux tool probe (incl. docker + daemon), VM directory, `qemu-img create`, qemu-system argv builder and run, `linux container run|list|stop` docker sandboxes |
+| `src/phone.rs` | Phone workflow: adb/scrcpy resolution (SDK → `~/.local/opt/scrcpy` → PATH), scrcpy version parse + old (1.25) warning, device scoring/pick (USB phone over wireless/headset/emulator), `phone devices|launch|mirror|reverse|screenshot|logcat|wireless-pair|install-apk` |
+| `plugin/` | Hermes plugin `phone`: `plugin.yaml`, `phone.py` (fixed-argv validation), `__init__.py` (`/phone` + `hermes phone`), `dashboard/` API + `/phone` page, `desktop/plugin.js` (native desktop page + sidebar row) |
 | `src/vm.rs` | Shared VM store and lifecycle: `VmMeta` JSON, pidfile liveness, detached spawn, stop escalation, QMP screendump verification, size parsing, guest-exec polling |
 | `src/qmp.rs` | QMP JSON client over `std::os::unix::net::UnixStream`: capabilities handshake, event skipping, request builders, reply/guest-status parsing, base64 decode |
 | `src/doctor.rs` | `doctor` report (host + all four platforms, incl. docker/daemon), `targets` rows |
@@ -25,7 +27,9 @@ fixed argv through `std::process::Command`, and reports failure with an actionab
 
 - **Android SDK root**: `--sdk` → `$PLATFORM_DEV_ANDROID_SDK` → `$ANDROID_HOME` →
   `$ANDROID_SDK_ROOT` → `~/Android/Sdk`.
-  - `adb`: `$SDK/platform-tools/adb`, else `adb` on `PATH`.
+  - `adb`: `$SDK/platform-tools/adb`, `~/.local/opt/scrcpy/adb`, else `adb` on `PATH`.
+  - `scrcpy`: `$PLATFORM_DEV_SCRCPY`, `~/.local/opt/scrcpy/scrcpy`, else `scrcpy` on `PATH`;
+    versions below 2.x warn on stderr (apt 1.25 breaks on Android 17).
   - `emulator`: `$SDK/emulator/emulator`, else `emulator` on `PATH`.
   - `avdmanager` / `sdkmanager`: `$SDK/cmdline-tools/latest/bin/`, other `cmdline-tools/*/bin/`
     (sorted, last wins), `$SDK/tools/bin/`, then `PATH`.

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+Phone: use a real Android phone from the desktop through the Rust CLI, the Hermes plugin and the skill.
+
+- **New `platform-dev phone` group**: `devices`, `launch [--app PKG] [--serial S] [--max-size N] [--title T]`
+  (starts the app, best-effort `adb reverse tcp:9120 tcp:9120`, mirrors with scrcpy; `--no-mirror`,
+  `--no-reverse`, `--gateway-port`, `--dry-run`), `mirror`, `reverse [--port 9120] [--remove|--list]`,
+  `screenshot`, `logcat`, `wireless-pair <ip:port> <code> [--connect <ip:port>]`, `install-apk`.
+  Fixed argv only; no shell.
+- **Scrcpy resolution**: `$PLATFORM_DEV_SCRCPY`, `~/.local/opt/scrcpy/scrcpy`, then PATH; warns on
+  stderr when the resolved scrcpy is older than 2.x (apt 1.25 fails on Android 17 with
+  `SurfaceControl.createDisplay`). `adb` resolves SDK platform-tools, `~/.local/opt/scrcpy/adb`,
+  then PATH. `android scrcpy` and `doctor` use the same resolver.
+- **Phone default selection**: explicit `--serial` or the best usable phone — USB over wireless,
+  phones over headsets (Quest/Oculus/VR) and emulators; `phone devices [--json]` marks the default.
+- **Hermes plugin `phone`** (`plugin/`): `/phone ...` slash command, `hermes phone ...` CLI command,
+  dashboard routes under `/api/plugins/phone` (`status`, `devices`, `launch`, `mirror`, `reverse`,
+  `screenshot`, `logcat`, `wireless-pair`, `install-apk`; launch/mirror spawn scrcpy detached),
+  a `/phone` page with sidebar entry (`tools` / `hardware`, icon `device-mobile`) and a native
+  desktop plugin (`desktop/plugin.js`). `install.sh` installs and enables it.
+- **Skill** `skills/android/SKILL.md` updated with the phone workflow and pitfalls; docs (README,
+  MANUAL, ARCHITECTURE) and `stack-part.json` updated.
+- **Tests**: 52 unit + 25 integration (mock adb/scrcpy scripts for every phone command, default
+  phone selection, old-scrcpy warning, `~/.local/opt/scrcpy` precedence, empty device list) plus
+  plugin unit tests (`plugin/tests/test_phone.py`).
+
 ## 0.3.0
 
 All-hardware release playbook as a fifth bundled skill, installed through the CLI.

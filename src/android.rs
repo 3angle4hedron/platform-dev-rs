@@ -49,9 +49,10 @@ impl Sdk {
         Sdk { root: root.into() }
     }
 
-    /// `$SDK/platform-tools/adb`, else `adb` on PATH.
+    /// `$SDK/platform-tools/adb`, then `~/.local/opt/scrcpy/adb`, else `adb` on PATH.
     pub fn adb(&self) -> Option<PathBuf> {
-        tools::first_existing(&[self.root.join("platform-tools/adb")], "adb")
+        let local = tools::home_dir().join(".local/opt/scrcpy/adb");
+        tools::first_existing(&[self.root.join("platform-tools/adb"), local], "adb")
     }
 
     /// `$SDK/emulator/emulator`, else `emulator` on PATH.
@@ -117,9 +118,10 @@ impl Sdk {
         out
     }
 
-    /// `scrcpy` on PATH.
+    /// `scrcpy` in `~/.local/opt/scrcpy` (2+ shipped build), else `scrcpy` on PATH.
     pub fn scrcpy(&self) -> Option<PathBuf> {
-        tools::which("scrcpy")
+        let local = tools::home_dir().join(".local/opt/scrcpy/scrcpy");
+        tools::first_existing(&[local], "scrcpy")
     }
 
     /// Inventory for `doctor --json`.
@@ -805,9 +807,8 @@ pub struct ScrcpyOpts {
 
 /// `platform-dev android scrcpy`
 pub fn cmd_scrcpy(opts: &ScrcpyOpts) -> Result<(), CliError> {
-    let scrcpy = tools::which("scrcpy").ok_or_else(|| {
-        CliError::failed("scrcpy not found; install it (sudo apt install scrcpy) or use `platform-dev android shot`")
-    })?;
+    let scrcpy = crate::phone::resolve_scrcpy()?;
+    crate::phone::warn_if_old_scrcpy(&scrcpy);
     let mut args = tools::serial_args(opts.serial.as_deref());
     args.extend(opts.extra.iter().cloned());
     if opts.dry_run {

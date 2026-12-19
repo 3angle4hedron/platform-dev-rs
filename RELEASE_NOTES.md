@@ -1,33 +1,34 @@
-# platform-dev-rs v0.3.0
+# platform-dev-rs v0.4.0
 
 One Rust CLI and five Hermes skills for developing and emulating on Android, Apple (iOS/macOS),
-Windows and Linux — now with the all-hardware release playbook baked in.
+Windows and Linux — now with a phone workflow for mirroring and driving a real Android phone from
+the desktop.
 
 ## Highlights
 
-- **All-hardware release skill** — `skills/all-hardware-release/SKILL.md`
-  (`platform-dev-all-hardware-release`): target triples, runner labels, build commands and
-  artifact names for eleven targets; free Apple runner facts (ad-hoc signing, simulator apps need
-  no signing, no paid account); runtime tests on real surfaces (Xvfb, adb install + screencap +
-  logcat portrait/landscape, QEMU Windows VM smoke test, `simctl boot/install/launch/screenshot`);
-  verification checklist (SHA256SUMS, tag == `Cargo.toml`, stack-sync, every version ships
-  verified); pitfalls (glutin/glow + rfd on iOS, keyring per-target features, NDK env, Windows
-  console subsystem, arm64 runner labels, exit codes); minimal copy-paste workflow.
-- **`platform-dev skill install [platform] [--dry-run] [--json]`** — copies the embedded skills
-  to `~/.agents/skills/engineering/platform-dev/<name>/SKILL.md` (or `$SKILLS_DIR`), idempotent
-  and safe to rerun.
-- **Five skills in `platform-dev skill list`** — Android, Apple, Windows, Linux and
-  all-hardware-release, all printed by `skill print` from the embedded copies.
-- **Install script** — `install.sh` copies all five skills; the CI parity loop checks all five.
+- **`platform-dev phone`** — `devices`, `launch` (starts the app, adb-reverses the gateway port,
+  mirrors with scrcpy), `mirror`, `reverse`, `screenshot`, `logcat`, `wireless-pair`,
+  `install-apk`. Fixed argv only; no shell.
+- **scrcpy 2+ resolution** — `$PLATFORM_DEV_SCRCPY`, `~/.local/opt/scrcpy/scrcpy`, then PATH; warns
+  when the scrcpy is older than 2.x (apt 1.25 fails on Android 17 with `SurfaceControl.createDisplay`).
+  `adb` resolves SDK platform-tools, `~/.local/opt/scrcpy/adb`, then PATH.
+- **Default phone selection** — explicit `--serial`, else the best usable phone: USB over wireless,
+  phone over Quest/Oculus headset or emulator. `phone devices` marks the default.
+- **Hermes plugin `phone`** — `/phone ...`, `hermes phone ...`, dashboard routes
+  `/api/plugins/phone/*`, `/phone` page with a sidebar entry and a native desktop plugin.
+  `install.sh` installs and enables it.
+- **Skill, docs, tests** — Android skill phone workflow; README, MANUAL, ARCHITECTURE and
+  `stack-part.json` updated; 52 unit + 25 integration tests with mock adb/scrcpy scripts; plugin
+  unit tests (`plugin/tests/test_phone.py`).
 
 ## Verify
 
 ```sh
-cargo test --locked                                  # 48 unit + 23 integration
+cargo test --locked                                  # 52 unit + 25 integration
 cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --all -- --check
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --document-private-items
 cargo build --release --locked
-platform-dev --version && platform-dev doctor && platform-dev skill list
-platform-dev skill install --json                    # five rows, installed/unchanged
+platform-dev --version && platform-dev phone devices
+platform-dev phone launch --dry-run
 ```

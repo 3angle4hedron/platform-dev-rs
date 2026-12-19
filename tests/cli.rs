@@ -553,13 +553,15 @@ fn android_gradle_and_scrcpy() {
         &["android", "gradle", "--dir", proj.to_str().unwrap(), "--release", "--dry-run"],
         &[("PATH", &path), ("FAKE_LOG", &log_env)],
     );
+    let empty_home = tmpdir("gradle-home");
+    let home_s = empty_home.to_str().unwrap();
     assert_eq!(dry.code, 0, "stderr: {}", dry.stderr);
     assert!(dry.stdout.contains("./gradlew assembleRelease"), "stdout:\n{}", dry.stdout);
     assert_eq!(log_text(&log), "");
 
     let real = run(
         &["android", "gradle", "--dir", proj.to_str().unwrap(), "--task", "testDebugUnitTest"],
-        &[("PATH", &path), ("FAKE_LOG", &log_env)],
+        &[("PATH", &path), ("FAKE_LOG", &log_env), ("HOME", home_s)],
     );
     assert_eq!(real.code, 0, "stderr: {}", real.stderr);
     assert!(log_text(&log).contains("gradlew testDebugUnitTest"), "log:\n{}", log_text(&log));
@@ -572,18 +574,18 @@ fn android_gradle_and_scrcpy() {
     write_script(&fb.join("scrcpy"), FAKE_SCRCPY);
     let scrcpy_dry = run(
         &["android", "scrcpy", "--serial", "emulator-5554", "--dry-run"],
-        &[("PATH", &path), ("FAKE_LOG", &log_env)],
+        &[("PATH", &path), ("FAKE_LOG", &log_env), ("HOME", home_s)],
     );
     assert_eq!(scrcpy_dry.code, 0, "stderr: {}", scrcpy_dry.stderr);
     assert!(scrcpy_dry.stdout.contains("scrcpy -s emulator-5554"), "stdout:\n{}", scrcpy_dry.stdout);
     let scrcpy_run = run(
         &["android", "scrcpy", "--serial", "emulator-5554", "--", "--max-size", "1024"],
-        &[("PATH", &path), ("FAKE_LOG", &log_env)],
+        &[("PATH", &path), ("FAKE_LOG", &log_env), ("HOME", home_s)],
     );
     assert_eq!(scrcpy_run.code, 0, "stderr: {}", scrcpy_run.stderr);
     assert!(log_text(&log).contains("scrcpy -s emulator-5554 --max-size 1024"), "log:\n{}", log_text(&log));
 
-    let no_scrcpy = run(&["android", "scrcpy"], &[("PATH", "/nonexistent")]);
+    let no_scrcpy = run(&["android", "scrcpy"], &[("PATH", "/nonexistent"), ("HOME", home_s)]);
     assert_eq!(no_scrcpy.code, 1);
     assert!(no_scrcpy.stderr.contains("scrcpy not found"));
 }
@@ -1313,4 +1315,181 @@ fn shipped_skills_match_repo_files() {
         let printed = run(&["skill", "print", p], &[]).stdout;
         assert_eq!(on_disk, printed, "skills/{p}/SKILL.md differs from `skill print {p}`");
     }
+}
+
+const FAKE_PHONE_ADB: &str = r#"#!/bin/sh
+printf 'adb %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+if [ "$1" = "-s" ]; then shift 2; fi
+case "$1" in
+  devices)
+    echo "List of devices attached"
+    if [ "${FAKE_EMPTY:-0}" = "1" ]; then exit 0; fi
+    echo "340YC20G9L0FH5         device usb:4-2.4 product:panther model:Quest_3S device:panther transport_id:5"
+    echo "R5CY425BGGX            device usb:5-2.2 product:pa3qcsx model:SM_S938W device:pa3q transport_id:6"
+    ;;
+  reverse)
+    if [ "$2" = "--list" ]; then echo "host-6 tcp:9120 tcp:9120"; fi
+    ;;
+  shell)
+    if [ "$2" = "monkey" ]; then echo "Events injected: 1"; else echo "shell $*"; fi
+    ;;
+  exec-out)
+    printf '\211PNG\r\n\032\nfakedata'
+    ;;
+  logcat)
+    echo "12-18 10:00:00.000  1000  1000 I Hermes: fake phone log line"
+    ;;
+  install)
+    echo "Success"
+    ;;
+  pair)
+    echo "Successfully paired to $2 [guid=adb-test]"
+    ;;
+  connect)
+    echo "connected to $2"
+    ;;
+esac
+exit "${FAKE_ADB_EXIT:-0}"
+"#;
+
+const FAKE_PHONE_SCRCPY: &str = r#"#!/bin/sh
+printf 'scrcpy %s\n' "$*" >> "${FAKE_LOG:-/dev/null}"
+if [ "$1" = "--version" ]; then
+  echo "${FAKE_SCRCPY_VERSION:-scrcpy 5.1 <https://github.com/Genymobile/scrcpy>}"
+  exit 0
+fi
+exit 0
+"#;
+
+#[test]
+fn phone_flow_with_fake_tools() {
+    let fb = fakebin("phone");
+    write_script(&fb.join("adb"), FAKE_PHONE_ADB);
+    write_script(&fb.join("scrcpy"), FAKE_PHONE_SCRCPY);
+    let path = path_with(&fb);
+    let home = tmpdir("phone-home");
+    let base = tmpdir("phone");
+    let log = base.join("fake.log");
+    let log_s = log.to_str().unwrap().to_string();
+    let home_s = home.to_str().unwrap().to_string();
+    let envs = [("PATH", path.as_str()), ("FAKE_LOG", log_s.as_str()), ("HOME", home_s.as_str())];
+
+    let devices_json = run(&["phone", "devices", "--json"], &envs);
+    assert_eq!(devices_json.code, 0, "stderr: {}", devices_json.stderr);
+    let v = parse_json(&devices_json);
+    assert_eq!(v["default"], "R5CY425BGGX");
+    assert_eq!(v["devices"].as_array().unwrap().len(), 2);
+    assert!(v["adb"].as_str().unwrap().ends_with("/adb"));
+
+    let devices = run(&["phone", "devices"], &envs);
+    assert_eq!(devices.code, 0, "stderr: {}", devices.stderr);
+    assert!(devices.stdout.contains("R5CY425BGGX"), "stdout:\n{}", devices.stdout);
+    assert!(devices.stdout.contains("*"), "stdout:\n{}", devices.stdout);
+
+    let launch = run(&["phone", "launch"], &envs);
+    assert_eq!(launch.code, 0, "stderr: {}", launch.stderr);
+    let log_txt = log_text(&log);
+    assert!(log_txt.contains("adb -s R5CY425BGGX reverse tcp:9120 tcp:9120"), "log:\n{log_txt}");
+    assert!(
+        log_txt.contains("adb -s R5CY425BGGX shell monkey -p ai.hermes.mobile -c android.intent.category.LAUNCHER 1"),
+        "log:\n{log_txt}"
+    );
+    assert!(
+        log_txt.contains("scrcpy -s R5CY425BGGX --window-title Hermes Agent (Android) --max-size 1024"),
+        "log:\n{log_txt}"
+    );
+
+    fs::write(&log, "").unwrap();
+    let dry = run(&["phone", "launch", "--app", "com.example.app", "--no-mirror", "--dry-run"], &envs);
+    assert_eq!(dry.code, 0, "stderr: {}", dry.stderr);
+    assert!(dry.stdout.contains("monkey -p com.example.app"), "stdout:\n{}", dry.stdout);
+    let dry_log = log_text(&log);
+    assert!(!dry_log.contains("reverse"), "dry-run must not run reverse: {dry_log}");
+    assert!(!dry_log.contains("monkey"), "dry-run must not run the app: {dry_log}");
+    assert!(!dry_log.contains("scrcpy"), "dry-run must not run scrcpy: {dry_log}");
+
+    fs::write(&log, "").unwrap();
+    let mirror = run(&["phone", "mirror", "--serial", "R5CY425BGGX", "--", "--turn-screen-off"], &envs);
+    assert_eq!(mirror.code, 0, "stderr: {}", mirror.stderr);
+    assert!(
+        log_text(&log)
+            .contains("scrcpy -s R5CY425BGGX --window-title Hermes Agent (Android) --max-size 1024 --turn-screen-off"),
+        "log:\n{}",
+        log_text(&log)
+    );
+
+    let reverse_list = run(&["phone", "reverse", "--list"], &envs);
+    assert_eq!(reverse_list.code, 0, "stderr: {}", reverse_list.stderr);
+    assert!(reverse_list.stdout.contains("host-6 tcp:9120 tcp:9120"), "stdout:\n{}", reverse_list.stdout);
+
+    let reverse_rm = run(&["phone", "reverse", "--port", "9120", "--remove"], &envs);
+    assert_eq!(reverse_rm.code, 0, "stderr: {}", reverse_rm.stderr);
+    assert!(log_text(&log).contains("adb -s R5CY425BGGX reverse --remove tcp:9120"), "log:\n{}", log_text(&log));
+
+    let shot = base.join("phone.png");
+    let screenshot = run(&["phone", "screenshot", "--out", shot.to_str().unwrap()], &envs);
+    assert_eq!(screenshot.code, 0, "stderr: {}", screenshot.stderr);
+    let bytes = fs::read(&shot).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+
+    let logcat = run(&["phone", "logcat", "--lines", "20", "--tag", "Hermes"], &envs);
+    assert_eq!(logcat.code, 0, "stderr: {}", logcat.stderr);
+    assert!(logcat.stdout.contains("fake phone log line"), "stdout:\n{}", logcat.stdout);
+    assert!(log_text(&log).contains("adb -s R5CY425BGGX logcat -d -t 20 -s Hermes"), "log:\n{}", log_text(&log));
+
+    let apk = base.join("app.apk");
+    fs::write(&apk, b"apk").unwrap();
+    let install = run(&["phone", "install-apk", apk.to_str().unwrap()], &envs);
+    assert_eq!(install.code, 0, "stderr: {}", install.stderr);
+    assert!(log_text(&log).contains("adb -s R5CY425BGGX install -r"), "log:\n{}", log_text(&log));
+
+    let pair = run(&["phone", "wireless-pair", "192.0.2.10:37123", "123456", "--connect", "192.0.2.10:5555"], &envs);
+    assert_eq!(pair.code, 0, "stderr: {}", pair.stderr);
+    let log_txt = log_text(&log);
+    assert!(log_txt.contains("adb pair 192.0.2.10:37123 123456"), "log:\n{log_txt}");
+    assert!(log_txt.contains("adb connect 192.0.2.10:5555"), "log:\n{log_txt}");
+    assert!(pair.stdout.contains("Successfully paired"), "stdout:\n{}", pair.stdout);
+}
+
+#[test]
+fn phone_scrcpy_resolution_and_warnings() {
+    let fb = fakebin("phone-scrcpy");
+    write_script(&fb.join("adb"), FAKE_PHONE_ADB);
+    write_script(&fb.join("scrcpy"), FAKE_PHONE_SCRCPY);
+    let path = path_with(&fb);
+    let home = tmpdir("phone-scrcpy-home");
+    let home_s = home.to_str().unwrap().to_string();
+    let log = tmpdir("phone-scrcpy-log").join("fake.log");
+    let log_s = log.to_str().unwrap().to_string();
+
+    // Old apt scrcpy (1.25) on PATH: run and warn.
+    let old_envs = [
+        ("PATH", path.as_str()),
+        ("HOME", home_s.as_str()),
+        ("FAKE_LOG", log_s.as_str()),
+        ("FAKE_SCRCPY_VERSION", "scrcpy 1.25"),
+    ];
+    let old = run(&["phone", "mirror", "--serial", "R5CY425BGGX"], &old_envs);
+    assert_eq!(old.code, 0, "stderr: {}", old.stderr);
+    assert!(old.stderr.contains("older than 2.x"), "stderr:\n{}", old.stderr);
+    assert!(old.stderr.contains("Android 17"), "stderr:\n{}", old.stderr);
+
+    // A 5.1 build in ~/.local/opt/scrcpy wins over PATH.
+    let opt = home.join(".local/opt/scrcpy");
+    write_script(
+        &opt.join("scrcpy"),
+        "#!/bin/sh\nprintf 'opt-scrcpy %s\\n' \"$*\" >> \"${FAKE_LOG:-/dev/null}\"\nif [ \"$1\" = \"--version\" ]; then echo 'scrcpy 5.1 <x>'; fi\nexit 0\n",
+    );
+    let new_envs = [("PATH", path.as_str()), ("HOME", home_s.as_str()), ("FAKE_LOG", log_s.as_str())];
+    let new = run(&["phone", "mirror", "--serial", "R5CY425BGGX", "--dry-run"], &new_envs);
+    assert_eq!(new.code, 0, "stderr: {}", new.stderr);
+    assert!(new.stdout.contains(".local/opt/scrcpy/scrcpy"), "stdout:\n{}", new.stdout);
+    assert!(!new.stderr.contains("older than 2.x"), "stderr:\n{}", new.stderr);
+
+    // No device attached: launch fails honestly.
+    let empty_envs =
+        [("PATH", path.as_str()), ("HOME", home_s.as_str()), ("FAKE_LOG", log_s.as_str()), ("FAKE_EMPTY", "1")];
+    let none = run(&["phone", "launch"], &empty_envs);
+    assert_eq!(none.code, 1);
+    assert!(none.stderr.contains("no usable phone attached"), "stderr:\n{}", none.stderr);
 }

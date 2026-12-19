@@ -1,14 +1,14 @@
 ---
 name: platform-dev-android
-description: Develop, build and emulate Android apps with adb, AVDs, NDK, Gradle and scrcpy.
-version: 0.3.0
+description: Develop, build and emulate Android apps with adb, AVDs, NDK, Gradle, scrcpy and phone mirroring.
+version: 0.4.0
 author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos]
 metadata:
   hermes:
-    tags: [android, adb, emulator, avd, ndk, gradle, rust, scrcpy]
-    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux, platform-dev-all-hardware-release]
+    tags: [android, adb, emulator, avd, ndk, gradle, rust, scrcpy, phone, mirror]
+    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux, platform-dev-all-hardware-release, hermes-phone-setup]
 prerequisites:
   commands: [platform-dev]
 ---
@@ -80,6 +80,30 @@ Export `ANDROID_HOME` and `ANDROID_NDK_ROOT` in the same shell as any build tool
 4. **Interactive mirroring** (needs a graphical session): `platform-dev android scrcpy --serial emulator-5554`
    or plain `scrcpy -s emulator-5554`. On a headless server use `android shot`.
 
+## Phone workflow (USB + scrcpy)
+
+Use a real Android phone from the desktop — `adb` plus scrcpy 2+:
+
+```sh
+platform-dev phone devices                  # marks the default phone (*); USB over wireless, phone over Quest
+platform-dev phone launch                   # start ai.hermes.mobile, adb reverse :9120, mirror with scrcpy 5.x
+platform-dev phone launch --app com.example.app --no-reverse
+platform-dev phone mirror --serial R5CY…    # scrcpy -s S --window-title ... --max-size 1024
+platform-dev phone reverse --port 9120      # USB fallback so the app reaches the gateway on 127.0.0.1:9120
+platform-dev phone screenshot --out /tmp/phone.png
+platform-dev phone logcat --lines 300 --tag Hermes
+platform-dev phone wireless-pair <ip>:<pair-port> <6-digit-code> --connect <ip>:<connect-port>
+platform-dev phone install-apk app.apk
+```
+
+- `scrcpy` resolution: `$PLATFORM_DEV_SCRCPY`, `~/.local/opt/scrcpy/scrcpy`, then PATH. A version
+  below 2.x warns — the apt 1.25 build fails on Android 17 with
+  `NoSuchMethodException ... SurfaceControl.createDisplay`; keep scrcpy 5.x in `~/.local/opt/scrcpy`.
+- `adb` resolution: SDK `platform-tools/adb`, `~/.local/opt/scrcpy/adb`, then PATH.
+- `phone launch` runs `adb reverse tcp:9120 tcp:9120` best-effort before starting the app, so the
+  Hermes app can reach the gateway at `127.0.0.1:9120` through USB when Wi-Fi/Tailscale is absent.
+- `--dry-run` prints the resolved commands without running reverse, launch or scrcpy.
+
 ## Host tools and companion sandboxes
 
 - `platform-dev doctor [--json]` reports adb, emulator, avdmanager, sdkmanager, NDK, build-tools,
@@ -139,13 +163,22 @@ Export `ANDROID_HOME` and `ANDROID_NDK_ROOT` in the same shell as any build tool
 - **DEX helpers**: compile Java with build-tools 36.1.0 `d8 --min-api 26`; build-tools 34.0.0
   fails on javac 21 class files.
 - **Phone to PC service**: `adb reverse tcp:8788 tcp:8788` needs no firewall change; the phone
-  reaches the PC service on `127.0.0.1:8788`.
+  reaches the PC service on `127.0.0.1:8788`. The Hermes gateway falls back the same way with
+  `platform-dev phone reverse --port 9120` (or `phone launch`, which does it automatically).
+- **scrcpy version**: apt's scrcpy 1.25 breaks on Android 17 (`NoSuchMethodException ...
+  SurfaceControl.createDisplay`). Keep a scrcpy 2+ build in `~/.local/opt/scrcpy`; `platform-dev`
+  prefers it and warns when a resolved scrcpy is older than 2.x.
+- **Two devices attached**: a Quest headset and a phone can both be `device` in `adb devices`.
+  `platform-dev phone ...` picks the USB phone over wireless/headset/emulator and marks it `*` in
+  `phone devices`; pass `--serial` to override. Never hardcode a personal serial in scripts.
 
 ## Verify
 
 ```sh
 platform-dev android list-avds --json
 platform-dev android devices --json
+platform-dev phone devices --json
+platform-dev phone launch --dry-run
 platform-dev doctor --json
 adb -s emulator-5554 shell getprop sys.boot_completed    # prints 1 when booted
 ```

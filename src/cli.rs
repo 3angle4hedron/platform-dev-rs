@@ -49,6 +49,11 @@ pub enum Command {
         #[command(subcommand)]
         cmd: LinuxCmd,
     },
+    /// Phone: use a real Android phone from the desktop (adb + scrcpy, app launch, reverse, pair)
+    Phone {
+        #[command(subcommand)]
+        cmd: PhoneCmd,
+    },
     /// Bundled dev skills — list them or print one for a platform
     Skill {
         #[command(subcommand)]
@@ -167,6 +172,123 @@ pub enum AndroidCmd {
         /// Print the scrcpy command instead of running it
         #[arg(long)]
         dry_run: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PhoneCmd {
+    /// List attached phones/devices and mark the default one
+    Devices,
+    /// Start an app (default ai.hermes.mobile), reverse the gateway port and mirror with scrcpy
+    Launch {
+        /// Android package to start
+        #[arg(long, default_value = "ai.hermes.mobile")]
+        app: String,
+        /// Device serial (adb -s / scrcpy -s); default: first usable phone
+        #[arg(long, short)]
+        serial: Option<String>,
+        /// scrcpy --max-size value
+        #[arg(long, default_value_t = 1024)]
+        max_size: u32,
+        /// scrcpy --window-title value
+        #[arg(long, default_value = "Hermes Agent (Android)")]
+        window_title: String,
+        /// Start the app but do not open scrcpy
+        #[arg(long)]
+        no_mirror: bool,
+        /// Skip `adb reverse tcp:9120 tcp:9120`
+        #[arg(long)]
+        no_reverse: bool,
+        /// Host port to reverse to the phone for the gateway
+        #[arg(long, default_value_t = 9120)]
+        gateway_port: u16,
+        /// Print the commands instead of running them
+        #[arg(long)]
+        dry_run: bool,
+        /// Extra scrcpy arguments after `--`
+        #[arg(last = true)]
+        extra: Vec<String>,
+    },
+    /// Mirror the phone with scrcpy (prefers scrcpy 2+ in ~/.local/opt/scrcpy)
+    Mirror {
+        /// Device serial
+        #[arg(long, short)]
+        serial: Option<String>,
+        /// scrcpy --max-size value
+        #[arg(long, default_value_t = 1024)]
+        max_size: u32,
+        /// scrcpy --window-title value
+        #[arg(long, default_value = "Hermes Agent (Android)")]
+        window_title: String,
+        /// Print the scrcpy command instead of running it
+        #[arg(long)]
+        dry_run: bool,
+        /// Extra scrcpy arguments after `--`
+        #[arg(last = true)]
+        extra: Vec<String>,
+    },
+    /// Reverse a phone TCP port to this host (default 9120: the Hermes gateway)
+    Reverse {
+        /// Host/phone port
+        #[arg(long, default_value_t = 9120)]
+        port: u16,
+        /// Device serial
+        #[arg(long, short)]
+        serial: Option<String>,
+        /// Remove the reverse rule instead of adding it
+        #[arg(long)]
+        remove: bool,
+        /// List active reverse rules
+        #[arg(long)]
+        list: bool,
+    },
+    /// Save a PNG screenshot from the phone
+    Screenshot {
+        /// Output PNG path
+        #[arg(long, short, default_value = "phone-screenshot.png")]
+        out: PathBuf,
+        /// Device serial
+        #[arg(long, short)]
+        serial: Option<String>,
+    },
+    /// Dump or follow logcat from the phone
+    Logcat {
+        /// Device serial
+        #[arg(long, short)]
+        serial: Option<String>,
+        /// Number of lines to dump when not following
+        #[arg(long, default_value_t = 200)]
+        lines: u64,
+        /// Tag filter (adb logcat -s TAG)
+        #[arg(long)]
+        tag: Option<String>,
+        /// Stream new lines instead of dumping
+        #[arg(long)]
+        follow: bool,
+        /// Clear the log buffer first
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Pair with Android 11+ wireless debugging (adb pair, optional --connect)
+    WirelessPair {
+        /// Pairing address ip:port from the phone dialog
+        address: String,
+        /// Six-digit pairing code
+        code: String,
+        /// Connect address ip:port from the Wireless debugging screen (different port)
+        #[arg(long)]
+        connect: Option<String>,
+    },
+    /// Install an APK on the phone (adb install -r)
+    InstallApk {
+        /// APK path
+        apk: PathBuf,
+        /// Device serial
+        #[arg(long, short)]
+        serial: Option<String>,
+        /// Do not pass -r
+        #[arg(long)]
+        no_reinstall: bool,
     },
 }
 

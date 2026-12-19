@@ -139,7 +139,9 @@ Requires `./gradlew` (file + execute bit). Default task `assembleDebug`; `--rele
 platform-dev android scrcpy [--serial S] [--dry-run] [-- EXTRA...]
 ```
 
-Runs `scrcpy -s S EXTRA...`; requires `scrcpy` on PATH.
+Runs `scrcpy -s S EXTRA...`; resolves `scrcpy` from `$PLATFORM_DEV_SCRCPY`, `~/.local/opt/scrcpy/scrcpy`,
+then PATH, and warns on stderr when the resolved version is older than 2.x (apt 1.25 fails on
+Android 17 with `SurfaceControl.createDisplay`).
 
 ## apple
 
@@ -426,6 +428,95 @@ platform-dev linux container stop --name N
 `list` runs `docker ps -a` (table with ID/Names/Image/Status; `--json` wraps the `{{json .}}`
 lines as `{"containers":[...]}`). `stop` runs `docker stop N`. Containers have no display, so
 screenshots do not apply.
+
+## phone
+
+Use a real Android phone from the desktop. `adb` resolves `$SDK/platform-tools/adb`, then
+`~/.local/opt/scrcpy/adb`, then `adb` on PATH. `scrcpy` resolves `$PLATFORM_DEV_SCRCPY` (executable),
+then `~/.local/opt/scrcpy/scrcpy`, then `scrcpy` on PATH; when `scrcpy --version` reports a major
+version below 2 a warning goes to stderr (the apt 1.25 build fails on Android 17 with
+`NoSuchMethodException ... SurfaceControl.createDisplay`).
+
+Default device: explicit `--serial`, else the best usable `state == device` row — USB over
+wireless (`ip:port`), physical devices over headsets (model/product/device containing
+`quest`, `oculus` or `vr`) and emulators (`emulator-*`). Stable on ties.
+
+### devices
+
+```sh
+platform-dev phone devices [--json]
+```
+
+`adb devices -l`; text output marks the default phone with `*`. JSON:
+`{"adb","devices":[{serial,state,model?,product?,device?,transport_id?}],"default"}`.
+
+### launch
+
+```sh
+platform-dev phone launch [--app ai.hermes.mobile] [--serial S] [--max-size 1024]
+                          [--window-title "Hermes Agent (Android)"] [--no-mirror]
+                          [--no-reverse] [--gateway-port 9120] [--dry-run] [-- EXTRA...]
+```
+
+1. `adb -s S reverse tcp:PORT tcp:PORT` (best effort; a failure prints a warning, unless
+   `--no-reverse`).
+2. `adb -s S shell monkey -p APP -c android.intent.category.LAUNCHER 1`; if that fails and the app
+   is `ai.hermes.mobile`, falls back to `adb -s S shell am start -n ai.hermes.mobile/android.app.NativeActivity`.
+3. Unless `--no-mirror`, runs `scrcpy -s S --window-title TITLE --max-size N EXTRA...`.
+
+`--dry-run` prints the resolved commands without running reverse, launch or scrcpy (it still calls
+`adb devices -l` when no `--serial` was given). Exit 1 when no usable phone is attached.
+
+### mirror
+
+```sh
+platform-dev phone mirror [--serial S] [--max-size 1024] [--window-title T] [--dry-run] [-- EXTRA...]
+```
+
+Runs scrcpy with the resolved 2+ binary and warns on old versions. `--dry-run` prints the argv.
+
+### reverse
+
+```sh
+platform-dev phone reverse [--port 9120] [--serial S] [--remove] [--list]
+```
+
+`adb -s S reverse tcp:P tcp:P` (default 9120 — the Hermes gateway's USB fallback),
+`--remove` runs `adb -s S reverse --remove tcp:P`, `--list` prints active rules.
+
+### screenshot
+
+```sh
+platform-dev phone screenshot [--out phone-screenshot.png] [--serial S]
+```
+
+`adb -s S exec-out screencap -p` written straight to the file, non-empty and PNG-magic checked.
+
+### logcat
+
+```sh
+platform-dev phone logcat [--serial S] [--lines 200] [--tag T] [--follow] [--clear]
+```
+
+Same as `android logcat` with the default phone selected.
+
+### wireless-pair
+
+```sh
+platform-dev phone wireless-pair <ip:pair-port> <6-digit-code> [--connect <ip:port>]
+```
+
+`adb pair ADDR CODE`; with `--connect`, also `adb connect ADDR` (the connect port on the Wireless
+debugging screen differs from the pairing port). Fails when adb prints `Failed` or the exit is
+non-zero.
+
+### install-apk
+
+```sh
+platform-dev phone install-apk APK [--serial S] [--no-reinstall]
+```
+
+`adb -s S install -r APK` on the default phone.
 
 ## skill
 

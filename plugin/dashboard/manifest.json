@@ -1,0 +1,37 @@
+{
+  "name": "phone",
+  "label": "Phone",
+  "description": "Mirror and drive an Android phone from the desktop: adb + scrcpy 5.x, launch Hermes Agent (Android), reverse the gateway port, screenshot, logcat, wireless pair, install APK",
+  "icon": "Smartphone",
+  "version": "0.1.0",
+  "tab": {
+    "path": "/phone"
+  },
+  "sidebar": {
+    "group": "tools",
+    "category": "hardware",
+    "icon": "device-mobile",
+    "label": "Phone",
+    "order": 30
+  },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py",
+  "auto": {
+    "description": "Mirror and drive an Android phone from the desktop: devices, launch, mirror, reverse, screenshot, logcat, wireless pair, install APK",
+    "intent": "mirror the Android phone, launch the Android app, reverse the gateway port, screenshot, logcat, pair wireless debugging",
+    "triggers": [
+      "phone",
+      "mirror phone",
+      "phone mirror",
+      "android phone",
+      "hermes android",
+      "scrcpy",
+      "adb reverse",
+      "wireless debugging",
+      "phone screenshot",
+      "phone logcat",
+      "install apk"
+    ],
+    "skills": ["hermes-phone-setup", "platform-dev-android"]
+  }
+}

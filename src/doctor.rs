@@ -91,7 +91,7 @@ pub fn cmd_doctor(sdk: &Sdk, json: bool) -> Result<(), CliError> {
         if r.android.avds.is_empty() { "none".to_string() } else { r.android.avds.join(", ") },
         r.android.avds_source
     );
-    opt_tool("scrcpy", &r.android.scrcpy, "sudo apt install scrcpy");
+    opt_tool("scrcpy", &r.android.scrcpy, "scrcpy 2+ (apt 1.25 fails on Android 17); see `platform-dev phone mirror`");
     if r.apple.available {
         println!("Apple    available (Xcode + simctl)");
     } else {

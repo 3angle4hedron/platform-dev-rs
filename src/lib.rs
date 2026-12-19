@@ -11,6 +11,7 @@ pub mod apple;
 pub mod cli;
 pub mod doctor;
 pub mod linux;
+pub mod phone;
 pub mod qmp;
 pub mod skill;
 pub mod tools;
@@ -18,8 +19,8 @@ pub mod vm;
 pub mod windows;
 
 use cli::{
-    AndroidCmd, AppleCmd, AppleSimCmd, AppleVmCmd, Cli, Command, LinuxCmd, LinuxContainerCmd, LinuxVmCmd, SkillCmd,
-    WindowsCmd, WindowsVmCmd,
+    AndroidCmd, AppleCmd, AppleSimCmd, AppleVmCmd, Cli, Command, LinuxCmd, LinuxContainerCmd, LinuxVmCmd, PhoneCmd,
+    SkillCmd, WindowsCmd, WindowsVmCmd,
 };
 use tools::CliError;
 
@@ -176,6 +177,49 @@ pub fn run(cli: Cli) -> Result<(), CliError> {
                 LinuxContainerCmd::Stop { name } => linux::cmd_container_stop(&name),
             },
         },
+        Command::Phone { cmd } => match cmd {
+            PhoneCmd::Devices => phone::cmd_devices(&sdk, json),
+            PhoneCmd::Launch {
+                app,
+                serial,
+                max_size,
+                window_title,
+                no_mirror,
+                no_reverse,
+                gateway_port,
+                dry_run,
+                extra,
+            } => phone::cmd_launch(
+                &sdk,
+                &phone::LaunchOpts {
+                    app,
+                    serial,
+                    max_size,
+                    window_title,
+                    no_mirror,
+                    no_reverse,
+                    gateway_port,
+                    dry_run,
+                    extra,
+                },
+            ),
+            PhoneCmd::Mirror { serial, max_size, window_title, dry_run, extra } => {
+                phone::cmd_mirror(&sdk, &phone::MirrorOpts { serial, max_size, window_title, dry_run, extra })
+            }
+            PhoneCmd::Reverse { port, serial, remove, list } => {
+                phone::cmd_reverse(&sdk, &phone::ReverseOpts { port, serial, remove, list })
+            }
+            PhoneCmd::Screenshot { out, serial } => phone::cmd_screenshot(&sdk, &out, serial.as_deref()),
+            PhoneCmd::Logcat { serial, lines, tag, follow, clear } => {
+                phone::cmd_logcat(&sdk, &phone::PhoneLogcatOpts { serial, lines, tag, follow, clear })
+            }
+            PhoneCmd::WirelessPair { address, code, connect } => {
+                phone::cmd_wireless_pair(&sdk, &address, &code, connect.as_deref())
+            }
+            PhoneCmd::InstallApk { apk, serial, no_reinstall } => {
+                phone::cmd_install_apk(&sdk, &apk, serial.as_deref(), !no_reinstall)
+            }
+        },
         Command::Skill { cmd } => match cmd {
             SkillCmd::List => skill::cmd_list(json),
             SkillCmd::Print { platform } => skill::cmd_print(&platform),
@@ -211,6 +255,23 @@ mod tests {
             vec!["platform-dev", "linux", "container", "run", "--image", "ubuntu:24.04", "--", "uname", "-a"],
             vec!["platform-dev", "linux", "container", "list"],
             vec!["platform-dev", "linux", "container", "stop", "--name", "c"],
+            vec!["platform-dev", "phone", "devices"],
+            vec!["platform-dev", "phone", "launch"],
+            vec!["platform-dev", "phone", "launch", "--app", "ai.hermes.mobile", "--no-mirror"],
+            vec!["platform-dev", "phone", "mirror", "--serial", "R5CY", "--max-size", "1024"],
+            vec!["platform-dev", "phone", "reverse", "--port", "9120"],
+            vec!["platform-dev", "phone", "screenshot", "--out", "/tmp/p.png"],
+            vec!["platform-dev", "phone", "logcat", "--lines", "50", "--tag", "Hermes"],
+            vec![
+                "platform-dev",
+                "phone",
+                "wireless-pair",
+                "192.0.2.10:37123",
+                "123456",
+                "--connect",
+                "192.0.2.10:5555",
+            ],
+            vec!["platform-dev", "phone", "install-apk", "/tmp/app.apk"],
             vec!["platform-dev", "skill", "print", "android"],
             vec!["platform-dev", "skill", "install"],
             vec!["platform-dev", "skill", "install", "all-hardware-release", "--dry-run"],

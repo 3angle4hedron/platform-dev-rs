@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "platform-dev-rs",
   "tagline": "One Rust CLI and five skills to develop, build and emulate on Android, Apple, Windows and Linux and ship an all-hardware release.",
-  "what_it_is": "Rust CLI (`platform-dev`) and Hermes skill pack for every platform: doctor/targets reporting adb/emulator/qemu/KVM/docker/wine/Xcode honestly; Android AVD list/boot, adb devices/install/logcat/PNG screenshot/shell, NDK cross-compile env exports, Gradle and scrcpy; Apple Xcode/simctl checks with honest macOS-only errors, SwiftUI/Swift/C scaffolding, an honest QEMU/KVM macOS VM orchestrator (OVMF + OpenCore, user-supplied Apple image, no downloads) and osxcross cross builds; Windows x86_64-pc-windows-gnu setup/cross-build, Wine runs and a full QEMU/KVM Windows VM lifecycle (create with qcow2 overlay, detached run with pidfile/log, QMP screenshot, share, guest-agent exec, graceful stop); Linux QEMU VM helper and Docker distro containers; five bundled SKILL.md files printed by `skill print`, including `all-hardware-release` (CI matrix, free Apple runners, real-surface tests); `skill install` copies them to `~/.agents/skills/engineering/platform-dev/`.",
+  "what_it_is": "Rust CLI (`platform-dev`) and Hermes skill pack for every platform: doctor/targets reporting adb/emulator/qemu/KVM/docker/wine/Xcode honestly; phone from the desktop (`platform-dev phone devices|launch|mirror|reverse|screenshot|logcat|wireless-pair|install-apk`, adb + scrcpy 2+ resolved from ~/.local/opt/scrcpy, default phone over headset, gateway reverse tcp:9120); Android AVD list/boot, adb devices/install/logcat/PNG screenshot/shell, NDK cross-compile env exports, Gradle and scrcpy; Apple Xcode/simctl checks with honest macOS-only errors, SwiftUI/Swift/C scaffolding, an honest QEMU/KVM macOS VM orchestrator (OVMF + OpenCore, user-supplied Apple image, no downloads) and osxcross cross builds; Windows x86_64-pc-windows-gnu setup/cross-build, Wine runs and a full QEMU/KVM Windows VM lifecycle (create with qcow2 overlay, detached run with pidfile/log, QMP screenshot, share, guest-agent exec, graceful stop); Linux QEMU VM helper and Docker distro containers; five bundled SKILL.md files printed by `skill print`, including `all-hardware-release` (CI matrix, free Apple runners, real-surface tests); `skill install` copies them to `~/.agents/skills/engineering/platform-dev/`; Hermes plugin `phone` (`/phone`, `hermes phone`, `/api/plugins/phone/*`, `/phone` page + sidebar entry, native desktop plugin).",
   "why_it_exists": "Developing and emulating on four platforms otherwise means remembering four toolchains, their paths, their pitfalls and which ones cannot run on the current host, and shipping a release means repeating an eleven-target CI matrix and real-surface checks; this puts the real tools, VM/emulator lifecycles, the callable commands behind one CLI and one all-hardware release playbook.",
   "who_uses_it": [
     "Hermes profiles and the Rust Hermes app",
@@ -10,11 +10,12 @@
     "CI and stack maintainers checking host readiness"
   ],
   "inputs": [
-    "installed platform tools: Android SDK (adb, emulator, cmdline-tools, NDK), Xcode/xcrun on macOS, rustup, mingw, Wine, QEMU/KVM, Docker, OVMF, osxcross",
+    "installed platform tools: Android SDK (adb, emulator, cmdline-tools, NDK), Xcode/xcrun on macOS, rustup, mingw, Wine, QEMU/KVM, Docker, OVMF, osxcross, scrcpy 2+ (adb/scrcpy in ~/.local/opt/scrcpy)",
     "project directories, APK/ISO/qcow2/.app/.exe/Apple image/OpenCore paths, AVD and VM names",
     "--sdk DIR or PLATFORM_DEV_ANDROID_SDK / ANDROID_HOME / PLATFORM_DEV_VM_DIR / PLATFORM_DEV_WINDOWS_VM_DIR / PLATFORM_DEV_MACOS_VM_DIR / PLATFORM_DEV_OSK"
   ],
   "outputs": [
+    "mirrored phone window (scrcpy), launched app, reversed gateway port, phone PNG screenshots, logcat output",
     "doctor and targets reports (text and JSON)",
     "booted emulators/simulators, installed APKs, screenshots, logcat output",
     "VM directories with qcow2 disk, metadata JSON, pidfile, log and QMP socket; PNG QMP screenshots",
@@ -36,18 +37,25 @@
       "platform-dev windows vm create|run|list|stop|screenshot|share|exec|smoke-test",
       "platform-dev linux vm list|create|run|check",
       "platform-dev linux container run|list|stop",
+      "platform-dev phone devices|launch|mirror|reverse|screenshot|logcat|wireless-pair|install-apk",
       "platform-dev skill list|print <platform>|install [platform]"
     ],
-    "http": [],
+    "http": [
+      "GET /api/plugins/phone/status",
+      "GET /api/plugins/phone/devices",
+      "POST /api/plugins/phone/launch|mirror|reverse|screenshot|logcat|wireless-pair|install-apk"
+    ],
     "plugins": [
-      "agent skills platform-dev-android, platform-dev-apple, platform-dev-windows, platform-dev-linux, platform-dev-all-hardware-release installed under ~/.agents/skills/engineering/platform-dev/"
+      "agent skills platform-dev-android, platform-dev-apple, platform-dev-windows, platform-dev-linux, platform-dev-all-hardware-release installed under ~/.agents/skills/engineering/platform-dev/",
+      "Hermes plugin phone (~/.hermes/plugins/phone/): /phone slash command, hermes phone CLI command, /api/plugins/phone/* routes, /phone page + sidebar entry, native desktop plugin"
     ]
   },
   "health_check": "platform-dev --version && platform-dev doctor && platform-dev skill list",
   "install": "./install.sh",
   "depends_on": [],
   "used_by": [
-    "hermes-mobile (Platform Dev screen)"
+    "hermes-mobile (Platform Dev and Phone screens)",
+    "Hermes plugin phone (sidebar /phone page)"
   ],
   "license": "MIT OR Apache-2.0",
   "repo": "https://github.com/Hermes-cli-rs/platform-dev-rs"
