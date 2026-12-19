@@ -13,12 +13,16 @@ const row = { display: 'flex', gap: 10, alignItems: 'center', padding: '8px 10px
 const btn = { padding: '6px 12px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.2)', background: '#6d4fd6', color: '#fff', cursor: 'pointer', fontSize: 13 }
 const btnAlt = { padding: '6px 12px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 13 }
 const mono = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12 }
+const input = { padding: '6px 8px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: 'inherit', fontSize: 13, minWidth: 150 }
 
 function PhonePage() {
   const [devices, setDevices] = useState(null)
   const [status, setStatus] = useState(null)
   const [log, setLog] = useState('')
   const [busy, setBusy] = useState(false)
+  const [addr, setAddr] = useState('')
+  const [code, setCode] = useState('')
+  const [conn, setConn] = useState('')
 
   const refresh = useCallback(() => {
     if (!pluginCtx) return
@@ -72,6 +76,21 @@ function PhonePage() {
         jsx('button', { style: btnAlt, disabled: busy, onClick: () => act('reverse', { port: 9120 }, 'Reverse tcp:9120'), children: 'Reverse gateway port' }),
         jsx('button', { style: btnAlt, disabled: busy, onClick: () => act('screenshot', {}, 'Screenshot'), children: 'Screenshot' }),
         jsx('button', { style: btnAlt, disabled: busy, onClick: () => act('logcat', { lines: 200 }, 'Logcat'), children: 'Logcat' })
+      ] })
+    ] }),
+    jsxs('div', { style: card, children: [
+      jsx('div', { style: { fontWeight: 600, marginBottom: 8 }, children: 'Wireless debugging' }),
+      jsx('div', { style: { opacity: 0.7, fontSize: 12, marginBottom: 8 }, children: 'Android 11+: Developer options → Wireless debugging → Pair device with pairing code (pairing IP:port + 6-digit code), then the connect port from the Wireless debugging screen.' }),
+      jsxs('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }, children: [
+        jsx('input', { style: input, placeholder: 'pair ip:port', value: addr, onChange: e => setAddr(e.target.value) }),
+        jsx('input', { style: input, placeholder: '6-digit code', value: code, onChange: e => setCode(e.target.value) }),
+        jsx('input', { style: input, placeholder: 'connect ip:port (optional)', value: conn, onChange: e => setConn(e.target.value) }),
+        jsx('button', {
+          style: btn,
+          disabled: busy || !addr.trim() || !code.trim(),
+          onClick: () => act('wireless-pair', { address: addr.trim(), code: code.trim(), connect: conn.trim() || undefined }, 'Wireless pair'),
+          children: 'Pair + connect'
+        })
       ] })
     ] }),
     jsxs('div', { style: card, children: [

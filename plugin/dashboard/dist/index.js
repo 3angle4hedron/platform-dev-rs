@@ -17,6 +17,7 @@
   var btn = { padding: "6px 12px", borderRadius: 7, border: "1px solid var(--border, #4a4366)", background: "var(--primary, #6d4fd6)", color: "#fff", cursor: "pointer", fontSize: 13 };
   var btnAlt = { padding: "6px 12px", borderRadius: 7, border: "1px solid var(--border, #4a4366)", background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13 };
   var mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 };
+  var input = { padding: "6px 8px", borderRadius: 7, border: "1px solid var(--border, #4a4366)", background: "transparent", color: "inherit", fontSize: 13, minWidth: 150 };
 
   function post(path, body) {
     return fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
@@ -32,6 +33,12 @@
     var log = logState[0], setLog = logState[1];
     var busyState = useState(false);
     var busy = busyState[0], setBusy = busyState[1];
+    var addrState = useState("");
+    var addr = addrState[0], setAddr = addrState[1];
+    var codeState = useState("");
+    var code = codeState[0], setCode = codeState[1];
+    var connState = useState("");
+    var conn = connState[0], setConn = connState[1];
 
     var refresh = useCallback(function () {
       fetch(API + "/status").then(function (r) { return r.json(); }).then(function (s) {
@@ -85,6 +92,21 @@
           h("button", { style: btnAlt, disabled: busy, onClick: function () { act("/reverse", { port: 9120 }, "Reverse tcp:9120"); } }, "Reverse gateway port"),
           h("button", { style: btnAlt, disabled: busy, onClick: function () { act("/screenshot", {}, "Screenshot"); } }, "Screenshot"),
           h("button", { style: btnAlt, disabled: busy, onClick: function () { act("/logcat", { lines: 200 }, "Logcat"); } }, "Logcat")
+        )
+      ),
+      h("div", { style: card },
+        h("div", { style: { fontWeight: 600, marginBottom: 8 } }, "Wireless debugging"),
+        h("div", { style: { opacity: 0.7, fontSize: 12, marginBottom: 8 } },
+          "Android 11+: Developer options → Wireless debugging → Pair device with pairing code (pairing IP:port + 6-digit code), then the connect port from the Wireless debugging screen. USB-attached phones can also use the Reverse button above."),
+        h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" } },
+          h("input", { style: input, placeholder: "pair ip:port", value: addr, onChange: function (e) { setAddr(e.target.value); } }),
+          h("input", { style: input, placeholder: "6-digit code", value: code, onChange: function (e) { setCode(e.target.value); } }),
+          h("input", { style: input, placeholder: "connect ip:port (optional)", value: conn, onChange: function (e) { setConn(e.target.value); } }),
+          h("button", {
+            style: btn,
+            disabled: busy || !addr.trim() || !code.trim(),
+            onClick: function () { act("/wireless-pair", { address: addr.trim(), code: code.trim(), connect: conn.trim() || undefined }, "Wireless pair"); }
+          }, "Pair + connect")
         )
       ),
       h("div", { style: card },

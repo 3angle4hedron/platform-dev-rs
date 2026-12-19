@@ -98,3 +98,20 @@ def test_find_binary_env_override(tmp_path, monkeypatch):
     assert phone.find_binary() == fake
     monkeypatch.setenv("PLATFORM_DEV_BIN", str(tmp_path / "missing"))
     assert phone.find_binary() is None
+
+
+def test_pages_offer_wireless_debugging_pairing():
+    """Both the dashboard page and the desktop page must wire wireless-pair to the endpoint."""
+    root = Path(__file__).resolve().parent.parent
+    page = (root / "dashboard" / "dist" / "index.js").read_text()
+    desk = (root / "desktop" / "plugin.js").read_text()
+    for src in (page, desk):
+        assert "Wireless debugging" in src
+        assert "wireless-pair" in src
+        assert "pair ip:port" in src
+        assert "6-digit code" in src
+    # the body the pages post must satisfy the backend validator
+    argv = phone.argv_from_body(
+        "wireless-pair", {"address": "192.0.2.10:37123", "code": "123456", "connect": "192.0.2.10:41235"}
+    )
+    assert argv == ["phone", "wireless-pair", "192.0.2.10:37123", "123456", "--connect", "192.0.2.10:41235"]
