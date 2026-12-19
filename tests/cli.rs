@@ -1372,7 +1372,15 @@ fn phone_flow_with_fake_tools() {
     let log = base.join("fake.log");
     let log_s = log.to_str().unwrap().to_string();
     let home_s = home.to_str().unwrap().to_string();
-    let envs = [("PATH", path.as_str()), ("FAKE_LOG", log_s.as_str()), ("HOME", home_s.as_str())];
+    let sdk_empty = home.join("no-sdk").to_string_lossy().to_string();
+    let envs = [
+        ("PATH", path.as_str()),
+        ("FAKE_LOG", log_s.as_str()),
+        ("HOME", home_s.as_str()),
+        ("ANDROID_HOME", sdk_empty.as_str()),
+        ("ANDROID_SDK_ROOT", sdk_empty.as_str()),
+        ("PLATFORM_DEV_ANDROID_SDK", sdk_empty.as_str()),
+    ];
 
     let devices_json = run(&["phone", "devices", "--json"], &envs);
     assert_eq!(devices_json.code, 0, "stderr: {}", devices_json.stderr);
@@ -1463,11 +1471,15 @@ fn phone_scrcpy_resolution_and_warnings() {
     let log_s = log.to_str().unwrap().to_string();
 
     // Old apt scrcpy (1.25) on PATH: run and warn.
+    let sdk_empty = home.join("no-sdk").to_string_lossy().to_string();
     let old_envs = [
         ("PATH", path.as_str()),
         ("HOME", home_s.as_str()),
         ("FAKE_LOG", log_s.as_str()),
         ("FAKE_SCRCPY_VERSION", "scrcpy 1.25"),
+        ("ANDROID_HOME", sdk_empty.as_str()),
+        ("ANDROID_SDK_ROOT", sdk_empty.as_str()),
+        ("PLATFORM_DEV_ANDROID_SDK", sdk_empty.as_str()),
     ];
     let old = run(&["phone", "mirror", "--serial", "R5CY425BGGX"], &old_envs);
     assert_eq!(old.code, 0, "stderr: {}", old.stderr);
@@ -1480,15 +1492,29 @@ fn phone_scrcpy_resolution_and_warnings() {
         &opt.join("scrcpy"),
         "#!/bin/sh\nprintf 'opt-scrcpy %s\\n' \"$*\" >> \"${FAKE_LOG:-/dev/null}\"\nif [ \"$1\" = \"--version\" ]; then echo 'scrcpy 5.1 <x>'; fi\nexit 0\n",
     );
-    let new_envs = [("PATH", path.as_str()), ("HOME", home_s.as_str()), ("FAKE_LOG", log_s.as_str())];
+    let new_envs = [
+        ("PATH", path.as_str()),
+        ("HOME", home_s.as_str()),
+        ("FAKE_LOG", log_s.as_str()),
+        ("ANDROID_HOME", sdk_empty.as_str()),
+        ("ANDROID_SDK_ROOT", sdk_empty.as_str()),
+        ("PLATFORM_DEV_ANDROID_SDK", sdk_empty.as_str()),
+    ];
     let new = run(&["phone", "mirror", "--serial", "R5CY425BGGX", "--dry-run"], &new_envs);
     assert_eq!(new.code, 0, "stderr: {}", new.stderr);
     assert!(new.stdout.contains(".local/opt/scrcpy/scrcpy"), "stdout:\n{}", new.stdout);
     assert!(!new.stderr.contains("older than 2.x"), "stderr:\n{}", new.stderr);
 
     // No device attached: launch fails honestly.
-    let empty_envs =
-        [("PATH", path.as_str()), ("HOME", home_s.as_str()), ("FAKE_LOG", log_s.as_str()), ("FAKE_EMPTY", "1")];
+    let empty_envs = [
+        ("PATH", path.as_str()),
+        ("HOME", home_s.as_str()),
+        ("FAKE_LOG", log_s.as_str()),
+        ("FAKE_EMPTY", "1"),
+        ("ANDROID_HOME", sdk_empty.as_str()),
+        ("ANDROID_SDK_ROOT", sdk_empty.as_str()),
+        ("PLATFORM_DEV_ANDROID_SDK", sdk_empty.as_str()),
+    ];
     let none = run(&["phone", "launch"], &empty_envs);
     assert_eq!(none.code, 1);
     assert!(none.stderr.contains("no usable phone attached"), "stderr:\n{}", none.stderr);
