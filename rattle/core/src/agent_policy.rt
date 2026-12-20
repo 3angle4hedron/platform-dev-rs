@@ -1,0 +1,312 @@
+//! platform-dev pure phone-selection core in Rattle's Rust dialect.
+//!
+//! Three pure decisions the CLI shares (seed: `src/android.rs` `parse_devices` and
+//! `src/phone.rs` `device_score` / `pick_device`):
+//!   1. parse `adb devices -l` output into device records;
+//!   2. score a device for default selection: usable phones over headsets, USB over
+//!      network/emulator;
+//!   3. pick the requested serial, else the best usable phone (last on ties, like
+//!      Rust `Iterator::max_by_key`).
+//!
+//! No I/O, no clock, no environment. The Rust twin in `../twin` calls the crate's own
+//! `parse_devices` / `device_score` / `pick_device`; `../vectors/policy-v1.tsv` pins the
+//! contract and `../check.sh` diffs Rattle against the twin.
+
+#![dialect(Rust)]
+
+// ---------------------------------------------------------------- character helpers
+
+// Unicode White_Space, the set Rust's str::split_whitespace and str::trim use.
+fn is_ws(c: char) -> bool {
+    let n = c as u32;
+    (n >= 9 && n <= 13)
+        || n == 32
+        || n == 133
+        || n == 160
+        || n == 5760
+        || (n >= 8192 && n <= 8202)
+        || n == 8232
+        || n == 8233
+        || n == 8239
+        || n == 8287
+        || n == 12288
+}
+
+fn chars_of(s: &str) -> Vec<char> {
+    let mut v: Vec<char> = Vec::new();
+    for c in s.chars() {
+        v.push(c);
+    }
+    v
+}
+
+fn chars_to_string(v: &Vec<char>, from: usize, to: usize) -> String {
+    let mut out = String::new();
+    let mut i = from;
+    while i < to && i < v.len() {
+        out.push(v[i]);
+        i += 1;
+    }
+    out
+}
+
+fn copy_str(s: &str) -> String {
+    let v = chars_of(s);
+    chars_to_string(&v, 0, v.len())
+}
+
+fn ascii_lower(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+/// Rust `str::trim`.
+fn trim_str(s: &str) -> String {
+    let v = chars_of(s);
+    let mut start = 0usize;
+    let mut end = v.len();
+    while start < end && is_ws(v[start]) {
+        start += 1;
+    }
+    while end > start && is_ws(v[end - 1]) {
+        end -= 1;
+    }
+    chars_to_string(&v, start, end)
+}
+
+/// Rust `str::lines`: split on LF, strip one CR before an LF, drop the final empty piece when
+/// the text ends in LF, and return an empty list for an empty string.
+fn lines_of(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let v = chars_of(s);
+    if v.len() == 0 {
+        return out;
+    }
+    let ends_nl = v[v.len() - 1] == '\n';
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < v.len() {
+        if v[i] == '\n' {
+            let mut end = i;
+            if end > start && v[end - 1] == '\r' {
+                end -= 1;
+            }
+            out.push(chars_to_string(&v, start, end));
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if !ends_nl {
+        out.push(chars_to_string(&v, start, v.len()));
+    }
+    out
+}
+
+/// Rust `str::split_whitespace`.
+fn split_ws(s: &str) -> Vec<String> {
+    let v = chars_of(s);
+    let mut out: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    let mut have = false;
+    let mut i = 0usize;
+    while i < v.len() {
+        if is_ws(v[i]) {
+            if have {
+                out.push(chars_to_string(&v, start, i));
+                have = false;
+            }
+        } else if !have {
+            start = i;
+            have = true;
+        }
+        i += 1;
+    }
+    if have {
+        out.push(chars_to_string(&v, start, v.len()));
+    }
+    out
+}
+
+// ---------------------------------------------------------------- decisions
+
+/// One `adb devices -l` row.
+#[derive(Clone)]
+pub struct Device {
+    pub serial: String,
+    pub state: String,
+    pub model: Option<String>,
+    pub product: Option<String>,
+    pub device: Option<String>,
+    pub transport_id: Option<String>,
+}
+
+/// Parse `adb devices -l` output: skip blanks, the `List of devices` header and `*` lines;
+/// first two tokens are serial and state; remaining `key:value` tokens fill model/product/
+/// device/transport_id.
+pub fn parse_devices(text: &str) -> Vec<Device> {
+    let mut out: Vec<Device> = Vec::new();
+    for line in lines_of(text).iter() {
+        let line = trim_str(line);
+        if line.is_empty() || line.starts_with("List of devices") || line.starts_with('*') {
+            continue;
+        }
+        let toks = split_ws(&line);
+        if toks.len() < 2 {
+            continue;
+        }
+        let mut model: Option<String> = None;
+        let mut product: Option<String> = None;
+        let mut device: Option<String> = None;
+        let mut transport_id: Option<String> = None;
+        let mut i = 2usize;
+        while i < toks.len() {
+            match toks[i].as_str().split_once(':') {
+                Some(parts) => {
+                    let k = parts.0;
+                    let v = parts.1;
+                    match k {
+                        "model" => model = Some(copy_str(v)),
+                        "product" => product = Some(copy_str(v)),
+                        "device" => device = Some(copy_str(v)),
+                        "transport_id" => transport_id = Some(copy_str(v)),
+                        _ => {}
+                    }
+                }
+                None => {}
+            }
+            i += 1;
+        }
+        out.push(Device {
+            serial: copy_str(&toks[0]),
+            state: copy_str(&toks[1]),
+            model,
+            product,
+            device,
+            transport_id,
+        });
+    }
+    out
+}
+
+fn label_of(d: &Device) -> String {
+    let mut label = String::new();
+    match &d.model {
+        Some(m) => label.push_str(m),
+        None => {}
+    }
+    label.push(' ');
+    match &d.product {
+        Some(p) => label.push_str(p),
+        None => {}
+    }
+    label.push(' ');
+    match &d.device {
+        Some(x) => label.push_str(x),
+        None => {}
+    }
+    ascii_lower(&label)
+}
+
+/// Score a device for default selection: usable phones over headsets, USB over
+/// network/emulator.
+pub fn device_score(d: &Device) -> i32 {
+    let mut score: i32 = 0;
+    if d.state.as_str() != "device" {
+        score -= 100;
+    }
+    if d.serial.as_str().contains(':') {
+        score -= 5;
+    }
+    if d.serial.as_str().starts_with("emulator-") {
+        score -= 10;
+    }
+    let label = label_of(d);
+    let headsets = ["quest", "oculus", "vr"];
+    for headset in headsets.iter() {
+        if label.as_str().contains(*headset) {
+            score -= 2;
+            break;
+        }
+    }
+    score
+}
+
+/// Pick the requested serial or the best usable phone (stable on ties: last maximum).
+pub fn pick_device(devices: &Vec<Device>, serial: Option<&str>) -> Option<Device> {
+    match serial {
+        Some(s) => {
+            if !s.is_empty() {
+                for d in devices.iter() {
+                    if d.serial.as_str() == s {
+                        return Some(d.clone());
+                    }
+                }
+                return None;
+            }
+        }
+        None => {}
+    }
+    let mut best: Option<Device> = None;
+    let mut best_score: i32 = 0;
+    let mut have = false;
+    for d in devices.iter() {
+        if d.state.as_str() != "device" {
+            continue;
+        }
+        let score = device_score(d);
+        if !have || score >= best_score {
+            best = Some(d.clone());
+            best_score = score;
+            have = true;
+        }
+    }
+    best
+}
+
+fn dev(serial: &str, state: &str, model: Option<&str>) -> Device {
+    Device {
+        serial: copy_str(serial),
+        state: copy_str(state),
+        model: match model {
+            Some(m) => Some(copy_str(m)),
+            None => None,
+        },
+        product: None,
+        device: None,
+        transport_id: None,
+    }
+}
+
+/// In-binary selftest: same names and results as the Rust twin.
+pub fn selftest() -> Vec<(&'static str, bool)> {
+    let mut v: Vec<(&'static str, bool)> = Vec::new();
+
+    let text = "List of devices attached\n* daemon started successfully\n340YC20G9L0FH5 device product:eureka model:Quest_3S device:eureka transport_id:1\n192.0.2.10:5555 device product:dm3q model:SM_S938W device:dm3q transport_id:2\nR5CY425BGGX device product:dm3q model:SM_S938W device:dm3q transport_id:3\nemulator-5554 device product:sdk_gphone64_x86_64 model:sdk_gphone64_x86_64 device:emu64xa transport_id:4\nR58M12345AB unauthorized transport_id:5\n";
+    let devices = parse_devices(text);
+    v.push(("parse skips header and star lines", devices.len() == 5));
+    v.push(("parse reads serial and state", devices[0].serial == "340YC20G9L0FH5" && devices[0].state == "device"));
+    v.push(("parse reads model product device", devices[1].model.as_deref() == Some("SM_S938W") && devices[1].transport_id.as_deref() == Some("2")));
+    v.push(("parse keeps unauthorized", devices[4].state == "unauthorized" && devices[4].model.is_none()));
+    v.push(("parse ignores short lines", parse_devices("stray\n").is_empty()));
+    v.push(("score plain phone is zero", device_score(&dev("R5CY", "device", Some("SM_S938W"))) == 0));
+    v.push(("score headset is minus two", device_score(&dev("340YC", "device", Some("Quest_3S"))) == -2));
+    v.push(("score wireless is minus five", device_score(&dev("192.0.2.10:5555", "device", None)) == -5));
+    v.push(("score emulator is minus ten", device_score(&dev("emulator-5554", "device", None)) == -10));
+    v.push(("score unauthorized is minus hundred", device_score(&dev("R58M", "unauthorized", None)) == -100));
+    v.push(("score vr label folds", device_score(&dev("X1", "device", Some("MY_VR_HEAD"))) == -2));
+    let picked = pick_device(&devices, None);
+    v.push(("pick prefers phone over headset and wireless", picked.as_ref().map(|d| d.serial.as_str()) == Some("R5CY425BGGX")));
+    v.push(("pick honours explicit serial", pick_device(&devices, Some("340YC20G9L0FH5")).map(|d| d.serial) == Some(String::from("340YC20G9L0FH5"))));
+    v.push(("pick explicit serial ignores state", pick_device(&devices, Some("R58M12345AB")).map(|d| d.serial) == Some(String::from("R58M12345AB"))));
+    v.push(("pick missing serial is none", pick_device(&devices, Some("missing")).is_none()));
+    v.push(("pick empty serial falls back to best", pick_device(&devices, Some("")).map(|d| d.serial) == Some(String::from("R5CY425BGGX"))));
+    v.push(("pick no usable device is none", pick_device(&parse_devices("R58M unauthorized\n"), None).is_none()));
+    let tie = parse_devices("A1 device\nB2 device\n");
+    v.push(("pick tie takes the last", pick_device(&tie, None).map(|d| d.serial) == Some(String::from("B2"))));
+    v.push(("pick empty list is none", pick_device(&Vec::new(), None).is_none()));
+
+    v
+}

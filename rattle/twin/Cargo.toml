@@ -1,0 +1,20 @@
+[package]
+name = "platform-dev-policy-twin"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT OR Apache-2.0"
+description = "Pure-Rust twin of the platform-dev Rattle device-selection core (differential oracle)"
+publish = false
+
+[[bin]]
+name = "platform-dev-policy-twin"
+path = "src/main.rs"
+
+[dependencies]
+platform-dev = { path = "../.." }
+
+[profile.release]
+strip = true
+lto = "thin"
+opt-level = 3

@@ -320,6 +320,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --all -- --check
 RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps --document-private-items
 cargo build --release --locked
+bash rattle/check.sh                                 # Rattle core + Rust twin differential
 sh -n install.sh && sh -n examples/demo.sh
 sh examples/demo.sh
 ```

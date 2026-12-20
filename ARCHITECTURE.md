@@ -134,3 +134,7 @@ the platform to the install loop in `install.sh`. `skill_print_matches_shipped_s
   screenshot PNG validation, NDK env and errors, Gradle/scrcpy, Apple unavailable paths on Linux,
   all four scaffolds, Windows setup/cross/Wine, Linux VM list/create/run/check, skill print/list.
   Every test uses its own temp directory keyed by test name + PID.
+- `rattle/` holds the pure device-selection decision core (parse `adb devices -l`, device
+  score, default pick) in Rattle's Rust dialect, a pure-Rust twin that calls the crate's own
+  `parse_devices` / `device_score` / `pick_device`, golden vectors and `check.sh` (selftest,
+  vectors, differential sweep). See [rattle/README.md](rattle/README.md).
