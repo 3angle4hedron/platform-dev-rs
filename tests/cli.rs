@@ -1339,7 +1339,7 @@ case "$1" in
     printf '\211PNG\r\n\032\nfakedata'
     ;;
   logcat)
-    echo "12-18 10:00:00.000  1000  1000 I Hermes: fake phone log line"
+    echo "12-18 10:00:00.000  1000  1000 I Lobotomy Labs: fake phone log line"
     ;;
   install)
     echo "Success"
@@ -1401,11 +1401,11 @@ fn phone_flow_with_fake_tools() {
     let log_txt = log_text(&log);
     assert!(log_txt.contains("adb -s R5CY425BGGX reverse tcp:9120 tcp:9120"), "log:\n{log_txt}");
     assert!(
-        log_txt.contains("adb -s R5CY425BGGX shell monkey -p ai.hermes.mobile -c android.intent.category.LAUNCHER 1"),
+        log_txt.contains("adb -s R5CY425BGGX shell monkey -p ai.lobotomy.mobile -c android.intent.category.LAUNCHER 1"),
         "log:\n{log_txt}"
     );
     assert!(
-        log_txt.contains("scrcpy -s R5CY425BGGX --window-title Hermes Agent (Android) --max-size 1024"),
+        log_txt.contains("scrcpy -s R5CY425BGGX --window-title Lobotomy Labs Agent (Android) --max-size 1024"),
         "log:\n{log_txt}"
     );
 
@@ -1423,7 +1423,7 @@ fn phone_flow_with_fake_tools() {
     assert_eq!(mirror.code, 0, "stderr: {}", mirror.stderr);
     assert!(
         log_text(&log)
-            .contains("scrcpy -s R5CY425BGGX --window-title Hermes Agent (Android) --max-size 1024 --turn-screen-off"),
+            .contains("scrcpy -s R5CY425BGGX --window-title Lobotomy Labs Agent (Android) --max-size 1024 --turn-screen-off"),
         "log:\n{}",
         log_text(&log)
     );
@@ -1442,10 +1442,10 @@ fn phone_flow_with_fake_tools() {
     let bytes = fs::read(&shot).unwrap();
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
 
-    let logcat = run(&["phone", "logcat", "--lines", "20", "--tag", "Hermes"], &envs);
+    let logcat = run(&["phone", "logcat", "--lines", "20", "--tag", "Lobotomy Labs"], &envs);
     assert_eq!(logcat.code, 0, "stderr: {}", logcat.stderr);
     assert!(logcat.stdout.contains("fake phone log line"), "stdout:\n{}", logcat.stdout);
-    assert!(log_text(&log).contains("adb -s R5CY425BGGX logcat -d -t 20 -s Hermes"), "log:\n{}", log_text(&log));
+    assert!(log_text(&log).contains("adb -s R5CY425BGGX logcat -d -t 20 -s Lobotomy Labs"), "log:\n{}", log_text(&log));
 
     let apk = base.join("app.apk");
     fs::write(&apk, b"apk").unwrap();

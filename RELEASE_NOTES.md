@@ -1,6 +1,6 @@
 # platform-dev-rs v0.4.0
 
-One Rust CLI and five Hermes skills for developing and emulating on Android, Apple (iOS/macOS),
+One Rust CLI and five Lobotomy Labs skills for developing and emulating on Android, Apple (iOS/macOS),
 Windows and Linux — now with a phone workflow for mirroring and driving a real Android phone from
 the desktop.
 
@@ -14,7 +14,7 @@ the desktop.
   `adb` resolves SDK platform-tools, `~/.local/opt/scrcpy/adb`, then PATH.
 - **Default phone selection** — explicit `--serial`, else the best usable phone: USB over wireless,
   phone over Quest/Oculus headset or emulator. `phone devices` marks the default.
-- **Hermes plugin `phone`** — `/phone ...`, `hermes phone ...`, dashboard routes
+- **Lobotomy Labs plugin `phone`** — `/phone ...`, `lobotomy phone ...`, dashboard routes
   `/api/plugins/phone/*`, `/phone` page with a sidebar entry and a native desktop plugin.
   `install.sh` installs and enables it.
 - **Skill, docs, tests** — Android skill phone workflow; README, MANUAL, ARCHITECTURE and

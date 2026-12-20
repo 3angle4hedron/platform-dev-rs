@@ -6,7 +6,7 @@ author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
-  hermes:
+  lobotomy:
     tags: [release, ci, github-actions, cross-platform, rust, android, ios, macos, windows, linux, qemu, simulator]
     related_skills: [platform-dev-android, platform-dev-apple, platform-dev-windows, platform-dev-linux]
 prerequisites:

@@ -39,7 +39,7 @@ CI runs the same list (`.github/workflows/ci.yml`) plus `cargo audit`
 - No personal handle outside `github.com/<owner>/<repo>` links.
 - No credentials, tokens, machine-specific hostnames or private project names in code, tests or
   docs.
-- Integration notes for the Rust Hermes app live in that app's repo, not here.
+- Integration notes for the Rust Lobotomy Labs app live in that app's repo, not here.
 
 ## Tests
 

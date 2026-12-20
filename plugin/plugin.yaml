@@ -1,6 +1,6 @@
 name: phone
 version: 0.1.0
-description: "Phone from the desktop: mirror and drive an Android phone with adb + scrcpy 5.x through the platform-dev Rust CLI — devices, launch Hermes Agent (Android), gateway reverse, screenshots, logcat, wireless pair and APK install."
+description: "Phone from the desktop: mirror and drive an Android phone with adb + scrcpy 5.x through the platform-dev Rust CLI — devices, launch Lobotomy Labs Agent (Android), gateway reverse, screenshots, logcat, wireless pair and APK install."
 author: platform-dev-rs contributors
 license: MIT OR Apache-2.0
 homepage: https://github.com/Lobotomy-Labs/platform-dev-rs
@@ -10,7 +10,7 @@ requires_hermes: ">=0.21.0"
 provides_tools: []
 provides_hooks: []
 auto:
-  description: "Mirror and drive an Android phone from the desktop: list devices, launch Hermes Agent (Android), open scrcpy, reverse the gateway port, screenshot, logcat, wireless pair, install APK"
+  description: "Mirror and drive an Android phone from the desktop: list devices, launch Lobotomy Labs Agent (Android), open scrcpy, reverse the gateway port, screenshot, logcat, wireless pair, install APK"
   intent: use the Android phone from the desktop, mirror the phone, launch the Android app, adb reverse, wireless debugging pair
   always: false
   triggers:
@@ -18,7 +18,7 @@ auto:
     - mirror phone
     - phone mirror
     - android phone
-    - hermes android
+    - lobotomy android
     - scrcpy
     - adb reverse
     - wireless debugging

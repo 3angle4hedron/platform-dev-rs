@@ -1,4 +1,4 @@
-"""Pure helpers for the phone Hermes plugin (stdlib only, no Hermes import).
+"""Pure helpers for the phone Lobotomy Labs plugin (stdlib only, no Lobotomy Labs import).
 
 Every slash command, CLI subcommand and dashboard body is mapped through a fixed
 allowlist to argv for the Rust `platform-dev` binary (`platform-dev phone ...`).

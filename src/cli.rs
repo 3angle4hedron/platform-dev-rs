@@ -179,10 +179,10 @@ pub enum AndroidCmd {
 pub enum PhoneCmd {
     /// List attached phones/devices and mark the default one
     Devices,
-    /// Start an app (default ai.hermes.mobile), reverse the gateway port and mirror with scrcpy
+    /// Start an app (default ai.lobotomy.mobile), reverse the gateway port and mirror with scrcpy
     Launch {
         /// Android package to start
-        #[arg(long, default_value = "ai.hermes.mobile")]
+        #[arg(long, default_value = "ai.lobotomy.mobile")]
         app: String,
         /// Device serial (adb -s / scrcpy -s); default: first usable phone
         #[arg(long, short)]
@@ -191,7 +191,7 @@ pub enum PhoneCmd {
         #[arg(long, default_value_t = 1024)]
         max_size: u32,
         /// scrcpy --window-title value
-        #[arg(long, default_value = "Hermes Agent (Android)")]
+        #[arg(long, default_value = "Lobotomy Labs Agent (Android)")]
         window_title: String,
         /// Start the app but do not open scrcpy
         #[arg(long)]
@@ -218,7 +218,7 @@ pub enum PhoneCmd {
         #[arg(long, default_value_t = 1024)]
         max_size: u32,
         /// scrcpy --window-title value
-        #[arg(long, default_value = "Hermes Agent (Android)")]
+        #[arg(long, default_value = "Lobotomy Labs Agent (Android)")]
         window_title: String,
         /// Print the scrcpy command instead of running it
         #[arg(long)]
@@ -227,7 +227,7 @@ pub enum PhoneCmd {
         #[arg(last = true)]
         extra: Vec<String>,
     },
-    /// Reverse a phone TCP port to this host (default 9120: the Hermes gateway)
+    /// Reverse a phone TCP port to this host (default 9120: the Lobotomy Labs gateway)
     Reverse {
         /// Host/phone port
         #[arg(long, default_value_t = 9120)]

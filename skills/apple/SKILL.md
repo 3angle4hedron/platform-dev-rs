@@ -6,7 +6,7 @@ author: platform-dev-rs contributors
 license: MIT
 platforms: [macos, linux]
 metadata:
-  hermes:
+  lobotomy:
     tags: [apple, ios, macos, xcode, simctl, swiftui, swift, codesign]
     related_skills: [platform-dev-android, platform-dev-linux, platform-dev-windows, platform-dev-all-hardware-release]
 prerequisites:

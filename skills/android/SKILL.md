@@ -6,9 +6,9 @@ author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos]
 metadata:
-  hermes:
+  lobotomy:
     tags: [android, adb, emulator, avd, ndk, gradle, rust, scrcpy, phone, mirror]
-    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux, platform-dev-all-hardware-release, hermes-phone-setup]
+    related_skills: [rust-android-apk, platform-dev-apple, platform-dev-linux, platform-dev-all-hardware-release, lobotomy-phone-setup]
 prerequisites:
   commands: [platform-dev]
 ---
@@ -86,12 +86,12 @@ Use a real Android phone from the desktop — `adb` plus scrcpy 2+:
 
 ```sh
 platform-dev phone devices                  # marks the default phone (*); USB over wireless, phone over Quest
-platform-dev phone launch                   # start ai.hermes.mobile, adb reverse :9120, mirror with scrcpy 5.x
+platform-dev phone launch                   # start ai.lobotomy.mobile, adb reverse :9120, mirror with scrcpy 5.x
 platform-dev phone launch --app com.example.app --no-reverse
 platform-dev phone mirror --serial R5CY…    # scrcpy -s S --window-title ... --max-size 1024
 platform-dev phone reverse --port 9120      # USB fallback so the app reaches the gateway on 127.0.0.1:9120
 platform-dev phone screenshot --out /tmp/phone.png
-platform-dev phone logcat --lines 300 --tag Hermes
+platform-dev phone logcat --lines 300 --tag Lobotomy Labs
 platform-dev phone wireless-pair <ip>:<pair-port> <6-digit-code> --connect <ip>:<connect-port>
 platform-dev phone install-apk app.apk
 ```
@@ -101,7 +101,7 @@ platform-dev phone install-apk app.apk
   `NoSuchMethodException ... SurfaceControl.createDisplay`; keep scrcpy 5.x in `~/.local/opt/scrcpy`.
 - `adb` resolution: SDK `platform-tools/adb`, `~/.local/opt/scrcpy/adb`, then PATH.
 - `phone launch` runs `adb reverse tcp:9120 tcp:9120` best-effort before starting the app, so the
-  Hermes app can reach the gateway at `127.0.0.1:9120` through USB when Wi-Fi/Tailscale is absent.
+  Lobotomy Labs app can reach the gateway at `127.0.0.1:9120` through USB when Wi-Fi/Tailscale is absent.
 - `--dry-run` prints the resolved commands without running reverse, launch or scrcpy.
 
 ## Host tools and companion sandboxes
@@ -163,7 +163,7 @@ platform-dev phone install-apk app.apk
 - **DEX helpers**: compile Java with build-tools 36.1.0 `d8 --min-api 26`; build-tools 34.0.0
   fails on javac 21 class files.
 - **Phone to PC service**: `adb reverse tcp:8788 tcp:8788` needs no firewall change; the phone
-  reaches the PC service on `127.0.0.1:8788`. The Hermes gateway falls back the same way with
+  reaches the PC service on `127.0.0.1:8788`. The Lobotomy Labs gateway falls back the same way with
   `platform-dev phone reverse --port 9120` (or `phone launch`, which does it automatically).
 - **scrcpy version**: apt's scrcpy 1.25 breaks on Android 17 (`NoSuchMethodException ...
   SurfaceControl.createDisplay`). Keep a scrcpy 2+ build in `~/.local/opt/scrcpy`; `platform-dev`

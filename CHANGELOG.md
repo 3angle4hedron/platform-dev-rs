@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-Phone: use a real Android phone from the desktop through the Rust CLI, the Hermes plugin and the skill.
+Phone: use a real Android phone from the desktop through the Rust CLI, the Lobotomy Labs plugin and the skill.
 
 - **New `platform-dev phone` group**: `devices`, `launch [--app PKG] [--serial S] [--max-size N] [--title T]`
   (starts the app, best-effort `adb reverse tcp:9120 tcp:9120`, mirrors with scrcpy; `--no-mirror`,
@@ -15,7 +15,7 @@ Phone: use a real Android phone from the desktop through the Rust CLI, the Herme
   then PATH. `android scrcpy` and `doctor` use the same resolver.
 - **Phone default selection**: explicit `--serial` or the best usable phone — USB over wireless,
   phones over headsets (Quest/Oculus/VR) and emulators; `phone devices [--json]` marks the default.
-- **Hermes plugin `phone`** (`plugin/`): `/phone ...` slash command, `hermes phone ...` CLI command,
+- **Lobotomy Labs plugin `phone`** (`plugin/`): `/phone ...` slash command, `lobotomy phone ...` CLI command,
   dashboard routes under `/api/plugins/phone` (`status`, `devices`, `launch`, `mirror`, `reverse`,
   `screenshot`, `logcat`, `wireless-pair`, `install-apk`; launch/mirror spawn scrcpy detached),
   a `/phone` page with sidebar entry (`tools` / `hardware`, icon `device-mobile`) and a native

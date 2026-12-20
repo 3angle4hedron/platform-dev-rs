@@ -6,7 +6,7 @@ author: platform-dev-rs contributors
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
-  hermes:
+  lobotomy:
     tags: [windows, rust, mingw, wine, qemu, msix, powershell]
     related_skills: [platform-dev-linux, platform-dev-apple, platform-dev-android, platform-dev-all-hardware-release]
 prerequisites:

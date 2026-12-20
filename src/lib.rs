@@ -257,11 +257,11 @@ mod tests {
             vec!["platform-dev", "linux", "container", "stop", "--name", "c"],
             vec!["platform-dev", "phone", "devices"],
             vec!["platform-dev", "phone", "launch"],
-            vec!["platform-dev", "phone", "launch", "--app", "ai.hermes.mobile", "--no-mirror"],
+            vec!["platform-dev", "phone", "launch", "--app", "ai.lobotomy.mobile", "--no-mirror"],
             vec!["platform-dev", "phone", "mirror", "--serial", "R5CY", "--max-size", "1024"],
             vec!["platform-dev", "phone", "reverse", "--port", "9120"],
             vec!["platform-dev", "phone", "screenshot", "--out", "/tmp/p.png"],
-            vec!["platform-dev", "phone", "logcat", "--lines", "50", "--tag", "Hermes"],
+            vec!["platform-dev", "phone", "logcat", "--lines", "50", "--tag", "Lobotomy Labs"],
             vec![
                 "platform-dev",
                 "phone",

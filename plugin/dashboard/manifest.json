@@ -1,7 +1,7 @@
 {
   "name": "phone",
   "label": "Phone",
-  "description": "Mirror and drive an Android phone from the desktop: adb + scrcpy 5.x, launch Hermes Agent (Android), reverse the gateway port, screenshot, logcat, wireless pair, install APK",
+  "description": "Mirror and drive an Android phone from the desktop: adb + scrcpy 5.x, launch Lobotomy Labs Agent (Android), reverse the gateway port, screenshot, logcat, wireless pair, install APK",
   "icon": "Smartphone",
   "version": "0.1.0",
   "tab": {
@@ -24,7 +24,7 @@
       "mirror phone",
       "phone mirror",
       "android phone",
-      "hermes android",
+      "lobotomy android",
       "scrcpy",
       "adb reverse",
       "wireless debugging",
@@ -32,6 +32,6 @@
       "phone logcat",
       "install apk"
     ],
-    "skills": ["hermes-phone-setup", "platform-dev-android"]
+    "skills": ["lobotomy-phone-setup", "platform-dev-android"]
   }
 }

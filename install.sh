@@ -58,7 +58,7 @@ for p in android apple windows linux all-hardware-release; do
 done
 
 if [ -f "$here/plugin/plugin.yaml" ]; then
-  hermes_home=${HERMES_HOME:-$HOME/.hermes}
+  hermes_home=${HERMES_HOME:-$HOME/.lobotomy}
   desktop_dir=${PLATFORM_DEV_DESKTOP_PLUGINS:-$hermes_home/desktop-plugins}
   plugin_dst="$hermes_home/plugins/phone"
   mkdir -p "$plugin_dst/dashboard/dist" "$plugin_dst/desktop"
@@ -70,7 +70,7 @@ if [ -f "$here/plugin/plugin.yaml" ]; then
   mkdir -p "$desktop_dir/phone"
   cp "$here/plugin/desktop/plugin.js" "$desktop_dir/phone/plugin.js"
   echo "installed desktop plugin: $desktop_dir/phone/plugin.js"
-  if command -v hermes >/dev/null 2>&1; then
-    hermes plugins enable phone >/dev/null 2>&1 || true
+  if command -v lobotomy >/dev/null 2>&1; then
+    lobotomy plugins enable phone >/dev/null 2>&1 || true
   fi
 fi

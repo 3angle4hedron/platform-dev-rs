@@ -1,5 +1,5 @@
-/* phone dashboard page (/phone): devices, Launch Hermes Agent (Android), Mirror, reverse,
- * screenshot and logcat. Plain IIFE using the Hermes web dashboard SDK. Every call goes to
+/* phone dashboard page (/phone): devices, Launch Lobotomy Labs Agent (Android), Mirror, reverse,
+ * screenshot and logcat. Plain IIFE using the Lobotomy Labs web dashboard SDK. Every call goes to
  * /api/plugins/phone, which runs the Rust `platform-dev phone ...` CLI with fixed argv.
  */
 (function () {
@@ -87,7 +87,7 @@
       h("div", { style: card },
         h("div", { style: { fontWeight: 600, marginBottom: 8 } }, "Actions"),
         h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
-          h("button", { style: btn, disabled: busy, onClick: function () { act("/launch", { app: "ai.hermes.mobile" }, "Launch Hermes Agent (Android)"); } }, "Launch Hermes Agent (Android)"),
+          h("button", { style: btn, disabled: busy, onClick: function () { act("/launch", { app: "ai.lobotomy.mobile" }, "Launch Lobotomy Labs Agent (Android)"); } }, "Launch Lobotomy Labs Agent (Android)"),
           h("button", { style: btnAlt, disabled: busy, onClick: function () { act("/mirror", {}, "Mirror phone"); } }, "Mirror phone"),
           h("button", { style: btnAlt, disabled: busy, onClick: function () { act("/reverse", { port: 9120 }, "Reverse tcp:9120"); } }, "Reverse gateway port"),
           h("button", { style: btnAlt, disabled: busy, onClick: function () { act("/screenshot", {}, "Screenshot"); } }, "Screenshot"),

@@ -22,11 +22,11 @@ phone = _load()
 def test_tokens_devices_and_launch():
     assert phone.argv_from_tokens([]) == ["phone", "devices"]
     assert phone.argv_from_tokens(["devices"]) == ["phone", "devices"]
-    assert phone.argv_from_tokens(["launch", "--app", "ai.hermes.mobile", "--no-mirror"]) == [
+    assert phone.argv_from_tokens(["launch", "--app", "ai.lobotomy.mobile", "--no-mirror"]) == [
         "phone",
         "launch",
         "--app",
-        "ai.hermes.mobile",
+        "ai.lobotomy.mobile",
         "--no-mirror",
     ]
     assert phone.argv_from_tokens(["mirror", "--serial", "R5CY425BGGX", "--max-size", "1024"]) == [
@@ -69,11 +69,11 @@ def test_tokens_reject_bad_input():
 
 
 def test_body_argv():
-    assert phone.argv_from_body("launch", {"app": "ai.hermes.mobile", "no_mirror": True}) == [
+    assert phone.argv_from_body("launch", {"app": "ai.lobotomy.mobile", "no_mirror": True}) == [
         "phone",
         "launch",
         "--app",
-        "ai.hermes.mobile",
+        "ai.lobotomy.mobile",
         "--no-mirror",
     ]
     assert phone.argv_from_body("reverse", {"port": 9120}) == ["phone", "reverse", "--port", "9120"]

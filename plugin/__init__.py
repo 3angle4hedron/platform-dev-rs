@@ -1,9 +1,9 @@
-"""phone Hermes plugin: mirror and drive an Android phone from the desktop.
+"""phone Lobotomy Labs plugin: mirror and drive an Android phone from the desktop.
 
 Surfaces:
 
 * slash command ``/phone <devices|launch|mirror|reverse|screenshot|logcat|wireless-pair|install-apk> ...``
-* CLI subcommand ``hermes phone ...``
+* CLI subcommand ``lobotomy phone ...``
 * dashboard routes supplied by ``dashboard/plugin_api.py``:
   ``GET /api/plugins/phone/status``, ``GET /api/plugins/phone/devices`` and POST
   ``/launch``, ``/mirror``, ``/reverse``, ``/screenshot``, ``/logcat``,

@@ -1,7 +1,7 @@
-// Phone — native Hermes Desktop plugin.
+// Phone — native Lobotomy Labs Desktop plugin.
 // Plain ESM, no build step. Backend: plugin_api.py routes under /api/plugins/phone via ctx.rest.
 // Registers a main page (/phone), a sidebar row labelled "Phone", and a palette command.
-import { ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA, host } from '@hermes/plugin-sdk'
+import { ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA, host } from '@lobotomy/plugin-sdk'
 import { useState, useEffect, useCallback } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
@@ -71,7 +71,7 @@ function PhonePage() {
     jsxs('div', { style: card, children: [
       jsx('div', { style: { fontWeight: 600, marginBottom: 8 }, children: 'Actions' }),
       jsxs('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' }, children: [
-        jsx('button', { style: btn, disabled: busy, onClick: () => act('launch', { app: 'ai.hermes.mobile' }, 'Launch Hermes Agent (Android)'), children: 'Launch Hermes Agent (Android)' }),
+        jsx('button', { style: btn, disabled: busy, onClick: () => act('launch', { app: 'ai.lobotomy.mobile' }, 'Launch Lobotomy Labs Agent (Android)'), children: 'Launch Lobotomy Labs Agent (Android)' }),
         jsx('button', { style: btnAlt, disabled: busy, onClick: () => act('mirror', {}, 'Mirror phone'), children: 'Mirror phone' }),
         jsx('button', { style: btnAlt, disabled: busy, onClick: () => act('reverse', { port: 9120 }, 'Reverse tcp:9120'), children: 'Reverse gateway port' }),
         jsx('button', { style: btnAlt, disabled: busy, onClick: () => act('screenshot', {}, 'Screenshot'), children: 'Screenshot' }),

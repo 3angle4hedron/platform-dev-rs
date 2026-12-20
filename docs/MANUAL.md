@@ -453,15 +453,15 @@ platform-dev phone devices [--json]
 ### launch
 
 ```sh
-platform-dev phone launch [--app ai.hermes.mobile] [--serial S] [--max-size 1024]
-                          [--window-title "Hermes Agent (Android)"] [--no-mirror]
+platform-dev phone launch [--app ai.lobotomy.mobile] [--serial S] [--max-size 1024]
+                          [--window-title "Lobotomy Labs Agent (Android)"] [--no-mirror]
                           [--no-reverse] [--gateway-port 9120] [--dry-run] [-- EXTRA...]
 ```
 
 1. `adb -s S reverse tcp:PORT tcp:PORT` (best effort; a failure prints a warning, unless
    `--no-reverse`).
 2. `adb -s S shell monkey -p APP -c android.intent.category.LAUNCHER 1`; if that fails and the app
-   is `ai.hermes.mobile`, falls back to `adb -s S shell am start -n ai.hermes.mobile/android.app.NativeActivity`.
+   is `ai.lobotomy.mobile`, falls back to `adb -s S shell am start -n ai.lobotomy.mobile/android.app.NativeActivity`.
 3. Unless `--no-mirror`, runs `scrcpy -s S --window-title TITLE --max-size N EXTRA...`.
 
 `--dry-run` prints the resolved commands without running reverse, launch or scrcpy (it still calls
@@ -481,7 +481,7 @@ Runs scrcpy with the resolved 2+ binary and warns on old versions. `--dry-run` p
 platform-dev phone reverse [--port 9120] [--serial S] [--remove] [--list]
 ```
 
-`adb -s S reverse tcp:P tcp:P` (default 9120 — the Hermes gateway's USB fallback),
+`adb -s S reverse tcp:P tcp:P` (default 9120 — the Lobotomy Labs gateway's USB fallback),
 `--remove` runs `adb -s S reverse --remove tcp:P`, `--list` prints active rules.
 
 ### screenshot

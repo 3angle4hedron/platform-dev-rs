@@ -6,7 +6,7 @@ author: platform-dev-rs contributors
 license: MIT
 platforms: [linux]
 metadata:
-  hermes:
+  lobotomy:
     tags: [linux, qemu, kvm, flatpak, appimage, systemd, cargo]
     related_skills: [platform-dev-windows, platform-dev-apple, platform-dev-android, platform-dev-all-hardware-release]
 prerequisites:

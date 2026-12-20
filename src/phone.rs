@@ -12,12 +12,12 @@ use crate::android::{self, Device, InstallOpts, LogcatOpts, Sdk, ShotOpts};
 use crate::tools::{self, CliError};
 
 /// Default Android package started by `phone launch`.
-pub const DEFAULT_APP: &str = "ai.hermes.mobile";
+pub const DEFAULT_APP: &str = "ai.lobotomy.mobile";
 /// Default scrcpy window title.
-pub const DEFAULT_WINDOW_TITLE: &str = "Hermes Agent (Android)";
+pub const DEFAULT_WINDOW_TITLE: &str = "Lobotomy Labs Agent (Android)";
 /// Default `scrcpy --max-size`.
 pub const DEFAULT_MAX_SIZE: u32 = 1024;
-/// Default host port reversed to the phone for the Hermes gateway.
+/// Default host port reversed to the phone for the Lobotomy Labs gateway.
 pub const DEFAULT_GATEWAY_PORT: u16 = 9120;
 
 /// Options for `phone launch`.
@@ -214,7 +214,7 @@ pub fn launch_monkey_args(serial: &str, app: &str) -> Vec<String> {
     ]
 }
 
-/// adb argv that starts the Hermes NativeActivity directly (fallback when monkey finds no launcher).
+/// adb argv that starts the Lobotomy Labs NativeActivity directly (fallback when monkey finds no launcher).
 pub fn launch_activity_args(serial: &str, app: &str) -> Vec<String> {
     vec![
         "-s".to_string(),
@@ -489,10 +489,10 @@ mod tests {
 
     #[test]
     fn mirror_args_include_title_and_extra() {
-        let args = mirror_args("R5CY", 1024, "Hermes Agent (Android)", &["--turn-screen-off".to_string()]);
+        let args = mirror_args("R5CY", 1024, "Lobotomy Labs Agent (Android)", &["--turn-screen-off".to_string()]);
         assert_eq!(
             args,
-            vec!["-s", "R5CY", "--window-title", "Hermes Agent (Android)", "--max-size", "1024", "--turn-screen-off"]
+            vec!["-s", "R5CY", "--window-title", "Lobotomy Labs Agent (Android)", "--max-size", "1024", "--turn-screen-off"]
         );
     }
 
@@ -506,7 +506,7 @@ mod tests {
                 "shell",
                 "monkey",
                 "-p",
-                "ai.hermes.mobile",
+                "ai.lobotomy.mobile",
                 "-c",
                 "android.intent.category.LAUNCHER",
                 "1"
@@ -514,7 +514,7 @@ mod tests {
         );
         assert_eq!(
             launch_activity_args("R5CY", DEFAULT_APP),
-            vec!["-s", "R5CY", "shell", "am", "start", "-n", "ai.hermes.mobile/android.app.NativeActivity"]
+            vec!["-s", "R5CY", "shell", "am", "start", "-n", "ai.lobotomy.mobile/android.app.NativeActivity"]
         );
         assert_eq!(reverse_args("R5CY", DEFAULT_GATEWAY_PORT), vec!["-s", "R5CY", "reverse", "tcp:9120", "tcp:9120"]);
     }
