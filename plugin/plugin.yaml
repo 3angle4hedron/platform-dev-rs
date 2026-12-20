@@ -3,7 +3,7 @@ version: 0.1.0
 description: "Phone from the desktop: mirror and drive an Android phone with adb + scrcpy 5.x through the platform-dev Rust CLI — devices, launch Hermes Agent (Android), gateway reverse, screenshots, logcat, wireless pair and APK install."
 author: platform-dev-rs contributors
 license: MIT OR Apache-2.0
-homepage: https://github.com/Hermes-cli-rs/platform-dev-rs
+homepage: https://github.com/Lobotomy-Labs/platform-dev-rs
 manifest_version: 2
 kind: standalone
 requires_hermes: ">=0.21.0"
