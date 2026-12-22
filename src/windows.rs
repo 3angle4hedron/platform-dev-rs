@@ -727,7 +727,8 @@ mod tests {
         meta.share_dir = Some("/tmp/share".into());
         meta.iso = Some("/isos/Win11.iso".into());
         let args = build_vm_args(&meta, true, "vnc", Some(13389), true, Path::new("/vms/win11/qmp.sock"));
-        let joined = args.join(" ");
+        // Normalize separators so joined paths render the same on Windows (no-op on unix).
+        let joined = args.join(" ").replace('\\', "/");
         for want in [
             "-name win11",
             "-machine q35",

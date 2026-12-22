@@ -1046,11 +1046,14 @@ pub fn probe_osxcross(
 pub fn osxcross_env(root: &Path, clang: &Path, clangxx: &Path, sdk: &Path, target: &str) -> Vec<(String, String)> {
     let underscore = target.replace('-', "_");
     let upper = target.replace('-', "_").to_ascii_uppercase();
-    let mut path = format!("{}", root.join("bin").display());
+    let mut paths: Vec<PathBuf> = vec![root.join("bin")];
     if let Some(existing) = env::var_os("PATH") {
-        path.push(':');
-        path.push_str(&existing.to_string_lossy());
+        paths.extend(env::split_paths(&existing));
     }
+    let path = match env::join_paths(&paths) {
+        Ok(joined) => joined.to_string_lossy().into_owned(),
+        Err(_) => root.join("bin").display().to_string(),
+    };
     vec![
         ("PATH".to_string(), path),
         ("OSXCROSS_ROOT".to_string(), root.display().to_string()),
@@ -1251,6 +1254,8 @@ mod tests {
         assert_eq!(map["CXX_x86_64_apple_darwin"], "/opt/osxcross/bin/o64-clang++");
         assert_eq!(map["CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER"], "/opt/osxcross/bin/o64-clang");
         assert_eq!(map["SDKROOT"], "/opt/osxcross/SDK/MacOSX14.5.sdk");
-        assert!(map["PATH"].starts_with("/opt/osxcross/bin:"));
+        // Normalize separators so the assertion holds on Windows too (no-op on unix).
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        assert!(map["PATH"].replace('\\', "/").starts_with(&format!("/opt/osxcross/bin{sep}")));
     }
 }
